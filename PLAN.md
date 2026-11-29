@@ -394,31 +394,9 @@ class DecisionResult(BaseModel):
 
 ### 6.4 LangGraph state
 
-Use `TypedDict` for graph merging and Pydantic models for domain boundaries:
+Use the Pydantic `VendorOnboardingState` model in `src/models/state.py` as the graph state schema. Each field has a description and a default. Unset scalar fields default to `None`, and each run gets its own empty collections. When wiring the graph, preserve accumulated issues and checks across node updates.
 
-```python
-class VendorOnboardingState(TypedDict, total=False):
-    run_id: UUID
-    submission_id: UUID
-    correlation_id: str
-    input: VendorSubmissionInput
-    documents: list[UploadedDocument]
-    validation_issues: Annotated[list[ValidationIssue], operator.add]
-    pdf_texts: dict[UUID, PageAwareText]
-    extractions: list[DocumentExtraction]
-    check_results: Annotated[list[CheckResult], operator.add]
-    screening_results: Annotated[list[CheckResult], operator.add]
-    decision: DecisionResult | None
-    vendor_id: UUID | None
-    notification_ids: list[UUID]
-    warnings: Annotated[list[str], operator.add]
-    technical_errors: Annotated[list[TechnicalError], operator.add]
-    current_stage: WorkflowStage
-    started_at: datetime
-    completed_at: datetime | None
-```
-
-Do not store database pools, LLM clients, raw PDF bytes, secrets, or loggers in graph state. Inject those dependencies into node factories. Reducer-backed lists prevent a node from accidentally erasing earlier issues.
+Keep database pools, LLM clients, raw PDF bytes, configuration secrets, and loggers outside graph state. Inject service dependencies into node factories.
 
 ## 7. Database schema
 
