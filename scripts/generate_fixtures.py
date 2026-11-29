@@ -14,6 +14,10 @@ DOCUMENTS = {
         "Bank Account Ownership Proof\nAccount holder: Example Private Limited"
         "\nAccount number: 000123456\nIFSC: ABCD0123A56",
     ),
+    "bank_proof_other_owner.pdf": (
+        "Bank Account Ownership Proof\nAccount holder: Unrelated Trading Limited"
+        "\nAccount number: 000123456\nIFSC: ABCD0123A56",
+    ),
     "no_text.pdf": ("",),
 }
 
