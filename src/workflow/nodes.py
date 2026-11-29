@@ -111,7 +111,10 @@ class WorkflowNodes:
             vendor_id = uuid4()
             repo.register_vendor(vendor_id, state.submission_id)
         for check in state.check_results:
-            repo.add_check(uuid4(), state.run_id, check)
+            repo.add_check(
+                uuid4(), state.run_id, check,
+                safe_evidence_excerpt="[redacted]" if check.evidence else None,
+            )
         repo.save_decision(state.run_id, result)
         subject, body = in_app_message(result)
         notification_id = uuid4()

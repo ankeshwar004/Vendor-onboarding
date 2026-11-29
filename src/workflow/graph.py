@@ -97,10 +97,37 @@ def build_graph(
     return graph.compile()
 
 
-def run_submission(graph, submission: WorkflowSubmission, uploads: UploadContext) -> VendorOnboardingState:
+def run_submission(
+    graph, submission: WorkflowSubmission, uploads: UploadContext,
+    *, on_stage: Callable[[str, bool], None] | None = None,
+) -> VendorOnboardingState:
     """Invoke the compiled graph without tracing sensitive form or document contents."""
     with tracing_context(enabled=False):
-        output = graph.invoke(
-            {"input": submission.input, "documents": submission.documents}, context=uploads,
-        )
+        inputs = {"input": submission.input, "documents": submission.documents}
+        if on_stage is None:
+            output = graph.invoke(inputs, context=uploads)
+        else:
+            for mode, data in graph.stream(inputs, context=uploads, stream_mode=["updates", "values"]):
+                if mode == "values":
+                    output = data
+                else:
+                    for stage, update in data.items():
+                        on_stage(stage, update.get("status") == RunStatus.FAILED)
     return VendorOnboardingState.model_validate(output)
+
+
+if __name__ == "__main__":
+
+    from IPython.display import Image, display
+    from pathlib import Path
+    import os
+    
+    img = Image(build_graph().get_graph().draw_mermaid_png())
+    
+    PNG_PATH = Path.join(Path(__file__).resolve().parents[1], "docs", "images")
+    
+    os.makedirs(PNG_PATH, exist_ok=True)
+    
+    path = os.path.join(PNG_PATH, "data_agent_graph.png")
+    with open(path, "wb") as f:
+        f.write(img.data)
