@@ -11,6 +11,7 @@ from src.services.validation import (
     valid_account, valid_gstin, valid_ifsc, valid_pan,
 )
 from src.settings import Policy
+from src.utils.logger import mask_last_four
 
 _FIELDS = {
     DocumentType.PAN_DOCUMENT: (("pan", "PAN_DOC_MATCH"), ("legal_name", "LEGAL_NAME_MATCH_PAN")),
@@ -66,6 +67,8 @@ def _compare(
         code, CheckStatus.PASS if matches else CheckStatus.FAIL,
         "Document field matches." if matches else "Correct the conflicting form or document field.",
         similarity_score=score,
+        submitted_value_masked=" / ".join(mask_last_four(item) for item in expected),
+        extracted_value_masked=mask_last_four(value.value),
         evidence=SourceEvidence(page_number=value.evidence.page_number, excerpt="[redacted]"),
     )
 
