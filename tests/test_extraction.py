@@ -195,12 +195,12 @@ def test_missing_configuration_is_controlled(mocked_extract):
 def test_extractor_reuses_injected_runnable_and_prompt(monkeypatch):
     calls = []
     prompt_loads = []
-    from src.services import extraction
+    original_read_text = Path.read_text
 
-    def load_files(package):
-        prompt_loads.append(package)
-        from importlib.resources import files
-        return files(package)
+    def read_text(path, *args, **kwargs):
+        if path.name == "document_extract.txt":
+            prompt_loads.append(path.name)
+        return original_read_text(path, *args, **kwargs)
 
     def invoke(messages):
         calls.append(messages)
@@ -214,7 +214,7 @@ def test_extractor_reuses_injected_runnable_and_prompt(monkeypatch):
             "parsed": parsed, "parsing_error": None,
         }
 
-    monkeypatch.setattr(extraction, "files", load_files)
+    monkeypatch.setattr(Path, "read_text", read_text)
     extractor = DocumentExtractor(
         OpenRouterSettings(_env_file=None), load_policy(), runnable=RunnableLambda(invoke),
     )
@@ -224,7 +224,7 @@ def test_extractor_reuses_injected_runnable_and_prompt(monkeypatch):
         assert result.document_id == document_id
         assert result.gstin.value == GSTIN
         assert json.loads(calls[-1][1].content)["expected_slot"] == slot.value
-    assert prompt_loads == ["src"]
+    assert prompt_loads == ["document_extract.txt"]
     assert len(calls) == 2
 
 
