@@ -4,3 +4,5 @@ extraction_confidence_threshold: 0.80
 account_min_digits: 9
 account_max_digits: 18
 max_pdf_bytes: 5242880
+max_pdf_pages: 20
+max_pdf_text_chars: 20000
