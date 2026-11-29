@@ -69,6 +69,15 @@ def normalize_submission(form: VendorSubmissionInput) -> VendorSubmissionInput:
     })
 
 
+def valid_pdf_metadata(doc: UploadedDocument, policy: Policy) -> bool:
+    return (
+        doc.expected_type in REQUIRED_DOCUMENTS
+        and doc.original_filename.lower().endswith(".pdf")
+        and doc.mime_type.lower() == "application/pdf"
+        and 0 < doc.byte_size <= policy.max_pdf_bytes
+    )
+
+
 def validate_submission(
     form: VendorSubmissionInput, documents: Sequence[UploadedDocument], policy: Policy,
 ) -> tuple[CheckResult, list[ValidationIssue]]:
@@ -116,12 +125,7 @@ def validate_submission(
         if slots[slot] != 1:
             issue(f"REQ_{slot.value}", slot.value, f"Provide exactly one {slot.value} PDF.")
     for doc in documents:
-        if (
-            doc.expected_type not in REQUIRED_DOCUMENTS or ids[doc.document_id] != 1
-            or not doc.original_filename.lower().endswith(".pdf")
-            or doc.mime_type.lower() != "application/pdf"
-            or not 0 < doc.byte_size <= policy.max_pdf_bytes
-        ):
+        if ids[doc.document_id] != 1 or not valid_pdf_metadata(doc, policy):
             issue("PDF_FILE", doc.expected_type.value, "Upload a separate PDF within the size limit.")
 
     return CheckResult(
