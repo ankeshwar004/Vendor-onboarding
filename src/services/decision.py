@@ -28,7 +28,9 @@ def decide(
             passed.add(code)
         elif check.status != CheckStatus.NOT_APPLICABLE or code in MANDATORY_CHECKS:
             reasons.add(code)
-            actions.add(check.message if check.status != CheckStatus.PASS else "Review the missing or unresolved evidence.")
+            # Validation issues below already carry field-specific fixes.
+            if code != FORM_CHECK:
+                actions.add(check.message if check.status != CheckStatus.PASS else "Review the missing or unresolved evidence.")
 
     for issue in issues:
         if issue.severity in (Severity.PENDING, Severity.BLOCKING):
@@ -38,7 +40,8 @@ def decide(
 
     if MANDATORY_CHECKS - passed:
         reasons.add("INCOMPLETE_VERIFICATION")
-        actions.add("Complete all required verification checks.")
+        if not actions:
+            actions.add("Complete all required verification checks.")
 
     if blocked:
         outcome, summary = Decision.REJECTED, "An internal blocking policy applies."
