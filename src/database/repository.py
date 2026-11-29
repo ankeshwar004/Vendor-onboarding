@@ -131,6 +131,21 @@ class VendorRepository:
             "SELECT * FROM run_events WHERE run_id = %s ORDER BY sequence_no", (run_id,)
         ).fetchall()
 
+    def list_recent_runs(self) -> list[dict]:
+        return self.conn.execute(
+            """SELECT r.id, r.status, r.started_at, d.decision
+               FROM workflow_runs r LEFT JOIN decisions d ON d.run_id = r.id
+               ORDER BY r.started_at DESC, r.id DESC LIMIT 100"""
+        ).fetchall()
+
+    def run_counts(self) -> dict[str, int]:
+        rows = self.conn.execute(
+            """SELECT COALESCE(d.decision, r.status) AS outcome, COUNT(*) AS total
+               FROM workflow_runs r LEFT JOIN decisions d ON d.run_id = r.id
+               GROUP BY COALESCE(d.decision, r.status)"""
+        ).fetchall()
+        return {row["outcome"]: row["total"] for row in rows}
+
     def add_check(
         self, check_id: UUID, run_id: UUID, result: CheckResult,
         *, document_id: UUID | None = None, safe_evidence_excerpt: str | None = None,
