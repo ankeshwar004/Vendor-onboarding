@@ -23,13 +23,15 @@ Set `TEST_DATABASE_URL` to a disposable database to run the PostgreSQL integrati
 
 Run commands from the repository root so `config/policy.yml` can be loaded. It contains the account length limits, document size limit, matching thresholds, and policy version.
 
-Form validation checks identifier structure, the PAN embedded in the GSTIN, and upload metadata. Document verification compares extracted fields with the form and requires evidence for each field.
+Form validation checks identifier structure, the PAN embedded in the GSTIN, and upload metadata. Email validation checks syntax only; it does not prove that a mailbox exists. Phone validation accepts normalized Indian mobile numbers beginning with 6–9. These structural checks do not verify official issuance, bank-account ownership, or contact ownership. Document verification compares extracted fields with the form and requires evidence for each field.
 
 Screening queries registered vendors and active internal blocklist entries in PostgreSQL. Treat activation as the point at which an internal entry has been verified. Exact PAN or GSTIN blocklist matches reject the submission. Name-only matches, discrepancies, and missing evidence require review. The checks establish internal consistency and do not verify records with government or banking authorities.
 
-## PDF extraction
+## PDF extraction and local OCR
 
-Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` to run live extraction. Choose a model and provider that support [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs). The service sends machine-readable page text to OpenRouter and checks each returned excerpt against its cited page. Use synthetic documents for the smoke test. Scanned PDFs need a text layer before they can be processed.
+Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` to run live extraction. Choose a model and provider that support [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs). The service sends machine-readable page text to OpenRouter and checks each returned excerpt against its cited page. Use synthetic documents for the smoke test.
+
+Image-only pages in PDFs use local OCR before structured extraction. Install the [Tesseract OCR](https://tesseract-ocr.github.io/tessdoc/Installation.html) executable separately and ensure `tesseract` is on `PATH`; the Python package alone does not install the OCR engine. OCR confidence and rendering DPI are configured in `config/policy.yml`. Low-confidence or unavailable OCR produces an unknown result requiring review—it never invents document values. Direct JPG/PNG uploads are intentionally not accepted; uploads remain PDF-only and PDF content is checked before processing.
 
 Create one `DocumentExtractor(settings, policy)` and call its `extract_document(data, document_id, expected_type)` method for each upload. It reuses a LangChain structured-output Runnable and keeps the total request budget to two attempts per document.
 

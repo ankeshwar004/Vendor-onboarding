@@ -36,6 +36,8 @@ class Policy(BaseModel):
     version: str = Field(min_length=1)
     name_match_threshold: float = Field(gt=0, le=100)
     extraction_confidence_threshold: float = Field(gt=0, le=1)
+    ocr_confidence_threshold: float = Field(gt=0, le=1)
+    ocr_dpi: int = Field(ge=100, le=300)
     account_min_digits: int = Field(ge=1)
     account_max_digits: int = Field(ge=1)
     max_pdf_bytes: int = Field(ge=1)

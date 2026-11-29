@@ -1,8 +1,23 @@
 import streamlit as st
 
+from src.models.schemas import DocumentType
+from src.ui.submit import SUBMISSION_WIDGET_KEYS
+
+_DOCUMENT_LABELS = {
+    DocumentType.GST_CERTIFICATE.value: "GST registration certificate",
+    DocumentType.PAN_DOCUMENT.value: "PAN document",
+    DocumentType.BANK_PROOF.value: "Bank account ownership proof",
+}
+
 
 def _label(value):
     return str(value or "").replace("_", " ").capitalize()
+
+
+def _reset_submission() -> None:
+    for key in ("latest_run_id", *SUBMISSION_WIDGET_KEYS, *(item.value for item in DocumentType)):
+        st.session_state.pop(key, None)
+    st.session_state["workspace_view"] = "Submit vendor"
 
 
 def render_inbox(report):
@@ -21,7 +36,12 @@ def render_inbox(report):
 
 def render_report(report):
     run = report["run"]
-    st.subheader("Verification report")
+    heading, reset = st.columns([5, 1])
+    heading.subheader("Verification report")
+    reset.button(
+        "Start new", type="secondary", use_container_width=True,
+        on_click=_reset_submission,
+    )
     st.caption(f"Run {run['id']} · Policy {run['policy_version']}")
     decision = run["decision"]
     if run["status"] == "FAILED":
@@ -34,11 +54,23 @@ def render_report(report):
     if run["corrective_actions"]:
         st.markdown("**Corrective actions**")
         for action in run["corrective_actions"]:
-            st.text(f"• {action}")
-    if run["reason_codes"]:
-        st.caption("Decision reasons · " + ", ".join(run["reason_codes"]))
-    render_inbox(report)
+            st.markdown(f"- {action}")
 
+    st.markdown("**Document status**")
+    uploaded = {document["expected_type"]: document for document in report["documents"]}
+    for column, (document_type, label) in zip(st.columns(3), _DOCUMENT_LABELS.items(), strict=True):
+        document = uploaded.get(document_type)
+        if document is None:
+            status = "Missing"
+        elif document["classified_type"] and document["classified_type"] != document_type:
+            status = "Wrong document type"
+        elif document["classified_type"] == document_type:
+            status = "Received"
+        else:
+            status = "Needs review"
+        column.metric(label, status)
+
+    render_inbox(report)
     checks_tab, evidence_tab, events_tab = st.tabs(["Checks", "Document evidence", "Audit trail"])
     with checks_tab:
         if report["checks"]:
@@ -73,6 +105,11 @@ def render_report(report):
         if not report["documents"]:
             st.info("No documents were recorded for this run.")
     with events_tab:
+        with st.expander("Audit details", expanded=False):
+            st.caption("Technical reason codes")
+            st.code("\n".join(run["reason_codes"]) if run["reason_codes"] else "None", language=None)
+            if run["error_code"]:
+                st.caption(f"Error code · {run['error_code']}")
         if report["events"]:
             st.dataframe([{
                 "Stage": _label(event["stage"]), "Event": _label(event["event_type"]),

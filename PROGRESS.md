@@ -69,6 +69,12 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | `python -m pytest -q -rs tests/test_extraction.py tests/test_workflow.py -k test_live_` with `RUN_LIVE_OPENROUTER=1` and `RUN_CONFIGURED_WORKFLOW_DB=1` | 2 failed | OpenRouter rejected the GST extraction and the workflow's three document requests. The workflow completed as `PENDING` with an inbox notification. A synthetic provider probe confirmed successful key authentication (HTTP 200) and no matching endpoint for strict JSON schema (HTTP 404). |
 | 29 Nov 2026 | `python -m pytest -q -rs` with the configured URL supplied as `TEST_DATABASE_URL` | 61 passed, 1 failed, 2 skipped | The bank ownership mismatch correctly returned `PENDING` but its persisted check omitted the redacted evidence marker. Both live tests were run separately. |
 | 29 Nov 2026 | `python -m pytest -q -rs tests/test_workflow.py -k 'bank_owner or routes_and_persists and approved'` with `RUN_CONFIGURED_WORKFLOW_DB=1` | 2 passed, 12 deselected | The post-fix bank mismatch and approval tests passed. The persisted evidence marker remains redacted. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_validation.py tests/test_decision.py` | 18 passed | Verified specific corrective actions and deterministic decision behavior after the report UI/reset update. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_validation.py` | 41 passed | Verified Indian phone normalization/ranges, ASCII-only configurable bank-account bounds, identifiers, email syntax, and required-versus-format errors. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_extraction.py` | 28 passed, 1 skipped | Verified text PDFs, local OCR routing for scanned PDFs, page retention, low-confidence/unavailable OCR handling, corrupt content, strict extraction, and evidence checks. Live OpenRouter was skipped. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q -rs` | 89 passed, 16 skipped | Full local suite passed. PostgreSQL workflow/database and live-provider tests were skipped by their environment gates. |
+| 30 Nov 2026 | `RUN_CONFIGURED_WORKFLOW_DB=1 ... pytest -q -rs tests/test_workflow.py` | 12 passed, 1 failed, 1 skipped | The unreadable blank-PDF scenario exposed an OCR routing regression: a page without an image incorrectly required Tesseract and returned `OCR_UNAVAILABLE`. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_extraction.py tests/test_validation.py tests/test_ui.py` then configured `pytest -q tests/test_workflow.py -k unreadable` | 73 passed, 1 skipped; 1 passed | Fixed OCR routing to image-only pages and reverified the focused services, UI error renderer, and database-backed unreadable-document workflow. |
 
 ## Blockers and risks
 
@@ -85,6 +91,8 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | Use deterministic final decisions; restrict the LLM to classification/extraction. | Reliability, explainability, and policy control. |
 | 29 Nov 2026 | Require an in-app notification inbox; keep SMTP optional. | Guarantees demonstrable delivery without external email dependency. |
 | 29 Nov 2026 | Defer OCR, auth, queues, RAG, vector databases, microservices, and external verification APIs. | Protects the deployed P0 path and one-day schedule. |
+| 30 Nov 2026 | Show missing uploads separately from uploaded-but-misclassified PDFs in the final report. | Prevents an empty slot from being described as the wrong document type and keeps technical codes in audit details. |
+| 30 Nov 2026 | Use local Tesseract OCR only for PDF pages that contain images but no text layer. | Keeps sensitive document images local, preserves the existing text-PDF path, and makes unavailable/low-confidence OCR a pending result. Direct image uploads remain out of scope. |
 
 ## Update checklist
 

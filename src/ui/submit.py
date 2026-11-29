@@ -5,6 +5,8 @@ import streamlit as st
 
 from src.models.schemas import DocumentType, UploadedDocument, VendorSubmissionInput
 from src.models.state import WorkflowSubmission
+from src.services.validation import validate_submission
+from src.settings import Policy
 from src.workflow.graph import run_submission
 from src.workflow.nodes import UploadContext
 
@@ -24,30 +26,51 @@ _STAGE_LABELS = {
     "pending": "Save review decision and deliver notification",
     "rejected": "Save rejection and deliver notification",
 }
+SUBMISSION_WIDGET_KEYS = (
+    "legal_name", "contact_name", "contact_email", "contact_phone", "gstin", "pan",
+    "bank_account_holder_name", "bank_account_number", "ifsc",
+)
 
 
-def render_submission(graph, provider_configured: bool):
+def _render_validation_issues(issues) -> None:
+    st.error("Please correct the highlighted submission details before verification.")
+    seen = set()
+    for issue in issues:
+        item = (issue.field, issue.message)
+        if item in seen:
+            continue
+        seen.add(item)
+        label = (issue.field or "submission").replace("_", " ").title()
+        st.markdown(f"- **{label}:** {issue.message}")
+
+
+def render_submission(graph, provider_configured: bool, policy: Policy):
     st.header("New vendor submission")
-    st.write("Enter the vendor details and attach machine-readable PDFs.")
+    st.write("Enter the vendor details and attach text-based or scanned PDFs.")
     if not provider_configured:
         st.warning("Document extraction is unavailable. Submissions that need document evidence will require review.")
-    with st.form("vendor_submission", clear_on_submit=True):
+    with st.form("vendor_submission", clear_on_submit=False):
         st.subheader("Business and contact")
         left, right = st.columns(2)
         contacts = {
-            "legal_name": left.text_input("Registered legal name"),
-            "contact_name": right.text_input("Contact name"),
-            "contact_email": left.text_input("Contact email"),
-            "contact_phone": right.text_input("Contact phone"),
-            "gstin": left.text_input("GSTIN"),
-            "pan": right.text_input("PAN"),
+            "legal_name": left.text_input("Registered legal name", key="legal_name"),
+            "contact_name": right.text_input("Contact name", key="contact_name"),
+            "contact_email": left.text_input("Contact email", key="contact_email"),
+            "contact_phone": right.text_input(
+                "Contact phone", key="contact_phone", help="10-digit Indian mobile number; +91 is optional.",
+            ),
+            "gstin": left.text_input("GSTIN", key="gstin"),
+            "pan": right.text_input("PAN", key="pan"),
         }
         st.subheader("Bank details")
         left, right = st.columns(2)
         bank = {
-            "bank_account_holder_name": left.text_input("Account holder name"),
-            "bank_account_number": right.text_input("Account number", type="password"),
-            "ifsc": left.text_input("IFSC"),
+            "bank_account_holder_name": left.text_input("Account holder name", key="bank_account_holder_name"),
+            "bank_account_number": right.text_input(
+                "Account number", type="password", key="bank_account_number",
+                help="9–18 digits; spaces and hyphens are allowed.",
+            ),
+            "ifsc": left.text_input("IFSC", key="ifsc"),
         }
         st.subheader("Supporting documents")
         uploads = {slot: st.file_uploader(label, type=["pdf"], key=slot.value) for slot, label in _SLOTS.items()}
@@ -68,6 +91,10 @@ def render_submission(graph, provider_configured: bool):
             mime_type=upload.type, byte_size=len(data), sha256=sha256(data).hexdigest(),
         ))
     payload = WorkflowSubmission(input=VendorSubmissionInput(**contacts, **bank), documents=documents)
+    _, issues = validate_submission(payload.input, payload.documents, policy)
+    if issues:
+        _render_validation_issues(issues)
+        return None
     progress = st.status("Running verification", expanded=True)
 
     def show_stage(stage: str, failed: bool) -> None:
