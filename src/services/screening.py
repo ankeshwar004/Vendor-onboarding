@@ -15,7 +15,7 @@ _RULES = (
     ("DUPLICATE_GSTIN", "Review the existing vendor record for this GSTIN."),
     ("DUPLICATE_PAN", "Review the existing vendor record for this PAN."),
     ("SHARED_BANK_ACCOUNT", "Review bank ownership for the shared account."),
-    (BLOCKING_CODE, "The tax identifier matches an active internal blocklist entry."),
+    (BLOCKING_CODE, "The tax identifier matches an active internal blocklist entry. Contact onboarding to request a review."),
     ("BLOCKLIST_NAME_REVIEW", "Review the possible internal blocklist name match."),
 )
 SCREENING_CHECKS = frozenset(code for code, _ in _RULES)
