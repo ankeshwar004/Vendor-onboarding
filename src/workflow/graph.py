@@ -6,7 +6,7 @@ from langgraph.runtime import Runtime
 from langsmith import tracing_context
 from psycopg_pool import ConnectionPool
 
-from src.database import repository as repo
+from src.database.repository import VendorRepository
 from src.models.schemas import RunStatus
 from src.models.state import VendorOnboardingState, WorkflowSubmission
 from src.services.extraction import DocumentExtractor
@@ -31,10 +31,11 @@ def _audited(pool: ConnectionPool, stage: str, sequence: int, action: Callable) 
     def execute(state: VendorOnboardingState, runtime: Runtime[UploadContext]) -> dict:
         try:
             with pool.connection() as conn:
+                repo = VendorRepository(conn)
                 update = action(state, conn, runtime.context or UploadContext())
                 run_id = update.get("run_id", state.run_id)
                 status = update.get("status", RunStatus.RUNNING)
-                repo.add_event(conn, run_id, sequence, stage.upper(), stage, status.value,
+                repo.add_event(run_id, sequence, stage.upper(), stage, status.value,
                                safe_payload=_audit_payload(stage, update))
             return {**update, "current_stage": stage}
         except Exception as exc:
@@ -43,8 +44,9 @@ def _audited(pool: ConnectionPool, stage: str, sequence: int, action: Callable) 
             if state.run_id is not None:
                 try:
                     with pool.connection() as conn:
-                        repo.add_event(conn, state.run_id, sequence, "STAGE_FAILED", stage, "FAILED")
-                        repo.finish_run(conn, state.run_id, RunStatus.FAILED, "WORKFLOW_STAGE_FAILED")
+                        repo = VendorRepository(conn)
+                        repo.add_event(state.run_id, sequence, "STAGE_FAILED", stage, "FAILED")
+                        repo.finish_run(state.run_id, RunStatus.FAILED, "WORKFLOW_STAGE_FAILED")
                 except Exception:
                     _LOGGER.error("event=WORKFLOW_AUDIT_FAILED run_id=%s", state.run_id)
             return {"status": RunStatus.FAILED, "error_code": "WORKFLOW_STAGE_FAILED",
@@ -76,6 +78,8 @@ def build_graph(
 ):
     nodes = WorkflowNodes(settings, policy, provider, extractor or DocumentExtractor(provider, policy))
     graph = StateGraph(VendorOnboardingState, input_schema=WorkflowSubmission, context_schema=UploadContext)
+    
+    
     for sequence, (stage, action) in enumerate((
         ("initialize", nodes.initialize), ("validate", nodes.validate), ("extract", nodes.extract),
         ("verify", nodes.verify), ("screen", nodes.screen), ("decide", nodes.decide),

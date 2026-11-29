@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from psycopg import Connection
 
-from src.database import repository as repo
+from src.database.repository import VendorRepository
 from src.models.schemas import CheckStatus, Decision, RunStatus, Severity, ValidationIssue, VendorSubmissionInput
 from src.models.state import VendorOnboardingState
 from src.services.decision import decide
@@ -31,6 +31,7 @@ class WorkflowNodes:
         self.extractor = extractor
 
     def initialize(self, state: VendorOnboardingState, conn: Connection, _: UploadContext) -> dict:
+        repo = VendorRepository(conn)
         run_id, submission_id = uuid4(), uuid4()
         form = normalize_submission(state.input or VendorSubmissionInput())
         account = form.bank_account_number.get_secret_value()
@@ -39,7 +40,7 @@ class WorkflowNodes:
             if valid_account(account, self.policy) else None
         )
         repo.create_submission(
-            conn, submission_id, legal_name=form.legal_name,
+            submission_id, legal_name=form.legal_name,
             normalized_legal_name=normalize_name(form.legal_name),
             contact_name=form.contact_name, contact_email=form.contact_email,
             contact_phone=form.contact_phone, gstin=form.gstin, pan=form.pan,
@@ -51,9 +52,9 @@ class WorkflowNodes:
         stored = set()
         for doc in state.documents:
             if doc.document_id not in stored:
-                repo.add_document(conn, submission_id, doc)
+                repo.add_document(submission_id, doc)
                 stored.add(doc.document_id)
-        repo.create_run(conn, run_id, submission_id, graph_version="1",
+        repo.create_run(run_id, submission_id, graph_version="1",
                         policy_version=self.policy.version, llm_model=self.provider.model.strip() or None)
         return {"input": form, "run_id": run_id, "submission_id": submission_id,
                 "correlation_id": str(run_id), "status": RunStatus.RUNNING}
@@ -82,12 +83,13 @@ class WorkflowNodes:
         return {"validation_issues": issues, "check_results": [check], "usable_document_ids": usable}
 
     def extract(self, state: VendorOnboardingState, conn: Connection, uploads: UploadContext) -> dict:
+        repo = VendorRepository(conn)
         results = [
             self.extractor.extract_document(uploads.pdfs[doc.document_id], doc.document_id, doc.expected_type)
             for doc in state.documents if doc.document_id in state.usable_document_ids
         ]
         for result in results:
-            repo.save_extraction(conn, state.run_id, result)
+            repo.save_extraction(state.run_id, result)
         return {"extractions": results}
 
     def verify(self, state: VendorOnboardingState, _: Connection, __: UploadContext) -> dict:
@@ -102,20 +104,21 @@ class WorkflowNodes:
         return {"decision": decide(state.check_results, state.validation_issues, self.policy)}
 
     def finalize(self, state: VendorOnboardingState, conn: Connection, _: UploadContext) -> dict:
+        repo = VendorRepository(conn)
         result = state.decision
         vendor_id = None
         if result.decision == Decision.APPROVED:
             vendor_id = uuid4()
-            repo.register_vendor(conn, vendor_id, state.submission_id)
+            repo.register_vendor(vendor_id, state.submission_id)
         for check in state.check_results:
-            repo.add_check(conn, uuid4(), state.run_id, check)
-        repo.save_decision(conn, state.run_id, result)
+            repo.add_check(uuid4(), state.run_id, check)
+        repo.save_decision(state.run_id, result)
         subject, body = in_app_message(result)
         notification_id = uuid4()
         repo.add_notification(
-            conn, notification_id, state.run_id, channel="IN_APP",
+            notification_id, state.run_id, channel="IN_APP",
             recipient_masked="[redacted]", subject=subject, body=body, status="DELIVERED",
         )
-        repo.finish_run(conn, state.run_id, RunStatus.COMPLETED)
+        repo.finish_run(state.run_id, RunStatus.COMPLETED)
         return {"vendor_id": vendor_id, "notification_ids": [notification_id],
                 "status": RunStatus.COMPLETED}

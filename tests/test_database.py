@@ -6,7 +6,7 @@ from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from psycopg import sql
 
-from src.database import repository as repo
+from src.database.repository import VendorRepository
 from src.database.connection import create_pool
 from src.models.schemas import DocumentExtraction, VendorSubmissionInput
 from src.settings import Settings
@@ -71,21 +71,22 @@ def test_postgres_run_round_trip():
                 schema = sql.Identifier(f"test_{uuid4().hex}")
                 conn.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
                 conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(schema))
-                repo.initialize_schema(conn)
-                repo.initialize_schema(conn)
+                repo = VendorRepository(conn)
+                repo.initialize_schema()
+                repo.initialize_schema()
                 submission_id, run_id = uuid4(), uuid4()
                 repo.create_submission(
-                    conn, submission_id, legal_name="Synthetic Vendor",
+                    submission_id, legal_name="Synthetic Vendor",
                     normalized_legal_name="SYNTHETIC VENDOR", contact_name="Demo",
                     contact_email="demo@example.test", contact_phone="", gstin="", pan="",
                     bank_holder_name="", normalized_bank_holder_name="",
                     account_fingerprint=None, account_last4=None, ifsc="",
                 )
-                repo.create_run(conn, run_id, submission_id, graph_version="1", policy_version="1")
-                assert repo.get_run(conn, run_id)["submission_id"] == submission_id
-                repo.add_event(conn, run_id, 2, "SECOND", "validation", "DONE")
-                repo.add_event(conn, run_id, 1, "FIRST", "initialize", "DONE")
-                repo.add_event(conn, run_id, 1, "DUPLICATE", "initialize", "DONE")
-                assert [event["event_type"] for event in repo.list_events(conn, run_id)] == [
+                repo.create_run(run_id, submission_id, graph_version="1", policy_version="1")
+                assert repo.get_run(run_id)["submission_id"] == submission_id
+                repo.add_event(run_id, 2, "SECOND", "validation", "DONE")
+                repo.add_event(run_id, 1, "FIRST", "initialize", "DONE")
+                repo.add_event(run_id, 1, "DUPLICATE", "initialize", "DONE")
+                assert [event["event_type"] for event in repo.list_events(run_id)] == [
                     "FIRST", "SECOND"
                 ]

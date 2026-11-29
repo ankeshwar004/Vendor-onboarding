@@ -139,16 +139,16 @@ def test_screening_queries_use_normalized_identifiers_and_fingerprint(submission
     form.pan = form.pan.lower()
     conn = object()
 
-    def find_vendors(connection, **keys):
-        assert connection is conn
+    def find_vendors(self, **keys):
+        assert self.conn is conn
         assert keys == {
             "pan": "ABCDE1234F", "gstin": form.gstin,
             "account_fingerprint": account_fingerprint("000123456", secret),
         }
         return []
 
-    monkeypatch.setattr("src.services.screening.find_vendors", find_vendors)
-    monkeypatch.setattr("src.services.screening.list_active_blocklist", lambda connection: [])
+    monkeypatch.setattr("src.services.screening.VendorRepository.find_vendors", find_vendors)
+    monkeypatch.setattr("src.services.screening.VendorRepository.list_active_blocklist", lambda self: [])
     assert all(check.status == "PASS" for check in screen_vendor(conn, form, secret, load_policy()))
 
 

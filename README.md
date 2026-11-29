@@ -16,7 +16,7 @@ python -m scripts.init_db
 python -m pytest -q
 ```
 
-The initialization command connects to PostgreSQL and applies the schema. Repository functions use a connection from the pool so callers can group writes in a single transaction. Pass masked evidence and account fingerprints at the persistence boundary.
+The initialization command connects to PostgreSQL and applies the schema. `VendorRepository` binds to a caller-managed connection from the pool so callers can group writes in a single transaction. Pass masked evidence and account fingerprints at the persistence boundary.
 
 Set `TEST_DATABASE_URL` to a disposable database to run the PostgreSQL integration test. The test creates an isolated schema inside a transaction and rolls it back.
 
@@ -46,6 +46,6 @@ The live smoke test makes a provider request and can incur usage charges. Other 
 
 ## Backend workflow
 
-Build the workflow once with `build_graph(pool, settings, policy, provider)` from `src.workflow.graph`. Submit through `run_submission` with a `WorkflowSubmission` and an `UploadContext` mapping document IDs to PDF bytes. The graph uses upload metadata, SHA-256, and the supplied bytes to identify usable documents. It writes stage events as it runs and commits the final decision, approved vendor record, and delivered in-app notification together. Use `get_run_report` with the completed run ID to read the stored report.
+Build the workflow once with `build_graph(pool, settings, policy, provider)` from `src.workflow.graph`. Submit through `run_submission` with a `WorkflowSubmission` and an `UploadContext` mapping document IDs to PDF bytes. The graph uses upload metadata, SHA-256, and the supplied bytes to identify usable documents. It writes stage events as it runs and commits the final decision, approved vendor record, and delivered in-app notification together. Use `VendorRepository(conn).get_run_report(run_id)` with the completed run ID to read the stored report.
 
 The workflow tests use an isolated PostgreSQL schema and remove that test schema afterward. Set `TEST_DATABASE_URL` to a database where the test role can create schemas. To explicitly use the configured `DATABASE_URL` for this isolation test, set `RUN_CONFIGURED_WORKFLOW_DB=1`. The standard workflow integration tests mock the provider. To run the live end-to-end happy path with synthetic PDFs, configure the OpenRouter key and model, set `RUN_LIVE_OPENROUTER=1`, and run `python -m pytest -q tests/test_workflow.py -k live_workflow_happy_path`.

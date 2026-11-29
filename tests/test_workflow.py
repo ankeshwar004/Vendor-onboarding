@@ -14,7 +14,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from src.database import repository as repo
+from src.database.repository import VendorRepository
 from src.models.schemas import DocumentExtractionFields, DocumentType, UploadedDocument, VendorSubmissionInput
 from src.models.state import WorkflowSubmission
 from src.services.extraction import DocumentExtractor
@@ -57,7 +57,7 @@ def database():
                 kwargs={"row_factory": dict_row, "connect_timeout": 5}, open=False,
             ) as pool:
                 with pool.connection() as conn:
-                    repo.initialize_schema(conn)
+                    VendorRepository(conn).initialize_schema()
                 yield pool, Settings(database_url=url, app_hmac_secret="synthetic-test-key", _env_file=None)
         finally:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
@@ -109,7 +109,7 @@ def _assert_approved(pool, state):
     assert state.status == "COMPLETED", state.error_code
     assert state.decision.decision == "APPROVED", state.decision.reason_codes
     with pool.connection() as conn:
-        report = repo.get_run_report(conn, state.run_id)
+        report = VendorRepository(conn).get_run_report(state.run_id)
         account = conn.execute(
             "SELECT account_last4, account_fingerprint FROM vendors WHERE id = %s", (state.vendor_id,),
         ).fetchone()
@@ -152,7 +152,7 @@ def test_workflow_routes_and_persists(database, scenario, monkeypatch):
     if scenario == "write_failure":
         def fail(*args, **kwargs):
             raise psycopg.OperationalError("Synthetic notification write failure")
-        monkeypatch.setattr(repo, "add_notification", fail)
+        monkeypatch.setattr(VendorRepository, "add_notification", fail)
 
     state = run_submission(graph, submission, context)
     if scenario == "approved":
@@ -160,7 +160,7 @@ def test_workflow_routes_and_persists(database, scenario, monkeypatch):
         assert len(seen) == 3
         return
     with pool.connection() as conn:
-        report = repo.get_run_report(conn, state.run_id)
+        report = VendorRepository(conn).get_run_report(state.run_id)
     assert report["vendor_id"] is None
     if scenario == "write_failure":
         assert state.status == "FAILED" and state.decision is None

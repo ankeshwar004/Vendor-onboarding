@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from psycopg import Connection
 from pydantic import SecretStr
 
-from src.database.repository import find_vendors, list_active_blocklist
+from src.database.repository import VendorRepository
 from src.models.schemas import CheckResult, CheckStatus, Severity, VendorSubmissionInput
 from src.services.validation import normalize_account, normalize_identifier, valid_account, valid_gstin, valid_pan
 from src.services.verification import name_similarity
@@ -65,9 +65,10 @@ def screen_vendor(
 ) -> list[CheckResult]:
     account = normalize_account(form.bank_account_number.get_secret_value())
     fingerprint = account_fingerprint(account, secret) if valid_account(account, policy) else None
-    vendors = find_vendors(
-        conn, gstin=normalize_identifier(form.gstin) if valid_gstin(form.gstin) else None,
+    repo = VendorRepository(conn)
+    vendors = repo.find_vendors(
+        gstin=normalize_identifier(form.gstin) if valid_gstin(form.gstin) else None,
         pan=normalize_identifier(form.pan) if valid_pan(form.pan) else None,
         account_fingerprint=fingerprint,
     )
-    return evaluate_screening(form, fingerprint, vendors, list_active_blocklist(conn), policy)
+    return evaluate_screening(form, fingerprint, vendors, repo.list_active_blocklist(), policy)

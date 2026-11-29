@@ -62,6 +62,7 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | `python -m pytest -q -rs` after the LangChain extraction refactor | 48 passed, 2 skipped | Mocked transport verified strict schema, refusal and truncation handling, and retries. An injected Runnable test verified reuse. Live OpenRouter and PostgreSQL remain pending. |
 | 29 Nov 2026 | `python -m pytest -q tests/test_database.py` with the configured URL supplied as `TEST_DATABASE_URL` | 5 passed | The isolated PostgreSQL repository round trip passed. |
 | 29 Nov 2026 | `python -m pytest -q -rs` with `RUN_CONFIGURED_WORKFLOW_DB=1` and local dependency path | 53 passed, 3 skipped | Five workflow scenarios passed against PostgreSQL in an isolated schema. The suite skipped the separately verified repository round trip and both live OpenRouter tests. |
+| 29 Nov 2026 | `python -m pytest -q -rs` with the configured URL supplied as `TEST_DATABASE_URL` | 54 passed, 2 skipped | The `VendorRepository` refactor passed the PostgreSQL round trip and all five workflow scenarios, including finalization rollback. The live OpenRouter tests were skipped. |
 
 ## Blockers and risks
 
