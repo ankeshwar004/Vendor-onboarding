@@ -86,9 +86,8 @@ class ExtractedValue(BaseModel):
     evidence: SourceEvidence | None
 
 
-class DocumentExtraction(BaseModel):
+class DocumentExtractionFields(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    document_id: UUID
     classified_type: DocumentType
     classification_confidence: float = Field(ge=0, le=1)
     legal_name: ExtractedValue | None = None
@@ -97,6 +96,10 @@ class DocumentExtraction(BaseModel):
     account_holder_name: ExtractedValue | None = None
     account_number: ExtractedValue | None = None
     ifsc: ExtractedValue | None = None
+
+
+class DocumentExtraction(DocumentExtractionFields):
+    document_id: UUID
     warnings: list[str] = Field(default_factory=list, max_length=20)
 
 
