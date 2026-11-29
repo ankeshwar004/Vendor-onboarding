@@ -59,6 +59,7 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | State smoke check and `python -m pytest -q` with the same dependency path | 22 passed, 1 skipped | Verified field descriptions, defaults, collection isolation, and UUID parsing after switching state to Pydantic. |
 | 29 Nov 2026 | `python -m scripts.generate_fixtures` and `python -m pytest -q tests/test_extraction.py` with the same dependency path | 22 passed, 1 skipped | Generated GST, PAN, bank, and no-text PDFs. Mocked extraction tests passed. |
 | 29 Nov 2026 | `python -m pytest -q -rs` with the same dependency path | 44 passed, 2 skipped | Live OpenRouter smoke and PostgreSQL integration tests skipped. |
+| 29 Nov 2026 | `python -m pytest -q -rs` after the LangChain extraction refactor | 48 passed, 2 skipped | Mocked transport verified strict schema, refusal and truncation handling, and retries. An injected Runnable test verified reuse. Live OpenRouter and PostgreSQL remain pending. |
 
 ## Blockers and risks
 

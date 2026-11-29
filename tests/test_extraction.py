@@ -5,10 +5,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
+from langchain_openai import ChatOpenAI
 
-from src.models.schemas import DocumentType
+from src.models.schemas import DocumentExtractionFields, DocumentType
 from src.services.document import PDFReadError, read_pdf_pages
-from src.services.extraction import extract_document
+from src.services.extraction import DocumentExtractor
 from src.settings import OpenRouterSettings, load_policy
 
 FIXTURES = Path(__file__).parent / "fixtures" / "documents"
@@ -23,11 +26,19 @@ def _field(value=GSTIN, page=2, excerpt=f"GSTIN: {GSTIN}"):
     return {"value": value, "confidence": 0.99, "evidence": {"page_number": page, "excerpt": excerpt}}
 
 
-def _response(**fields):
-    data = {"classified_type": "GST_CERTIFICATE", "classification_confidence": 0.99, **fields}
-    return httpx.Response(200, json={"choices": [{
-        "finish_reason": "stop", "message": {"content": json.dumps(data)},
-    }]})
+def _response(*, finish_reason="stop", refusal=None, **fields):
+    data = DocumentExtractionFields(
+        classified_type=DocumentType.GST_CERTIFICATE, classification_confidence=0.99,
+        legal_name=None, pan=None, gstin=None, account_holder_name=None, account_number=None, ifsc=None,
+    ).model_dump(mode="json")
+    data.update(fields)
+    return httpx.Response(200, json={
+        "id": "mock-completion", "object": "chat.completion", "created": 1, "model": "test/model",
+        "choices": [{
+            "index": 0, "finish_reason": finish_reason,
+            "message": {"role": "assistant", "content": json.dumps(data), "refusal": refusal},
+        }],
+    })
 
 
 @pytest.fixture
@@ -36,10 +47,16 @@ def mocked_extract(monkeypatch):
 
     def run(handler, data=None, settings=None):
         with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-            return extract_document(
-                _fixture() if data is None else data, uuid4(), DocumentType.GST_CERTIFICATE,
+            monkeypatch.setattr(
+                "src.services.extraction.ChatOpenAI",
+                lambda **kwargs: ChatOpenAI(http_client=client, **kwargs),
+            )
+            extractor = DocumentExtractor(
                 settings or OpenRouterSettings(api_key="synthetic-api-key", model="test/model", _env_file=None),
-                load_policy(), client=client,
+                load_policy(),
+            )
+            return extractor.extract_document(
+                _fixture() if data is None else data, uuid4(), DocumentType.GST_CERTIFICATE,
             )
     return run
 
@@ -70,7 +87,10 @@ def test_http_request_and_structured_result(mocked_extract):
         payload = json.loads(request.content)
         assert payload["model"] == "test/model"
         assert payload["provider"]["require_parameters"]
-        schema = payload["response_format"]["json_schema"]["schema"]
+        structured = payload["response_format"]["json_schema"]
+        assert payload["response_format"]["type"] == "json_schema"
+        assert structured["strict"] is True
+        schema = structured["schema"]
         assert schema["additionalProperties"] is False
         assert set(schema["required"]) == set(schema["properties"])
         assert "document_id" not in schema["properties"]
@@ -123,6 +143,9 @@ def test_unreadable_pdf_never_calls_provider(mocked_extract, data, code):
     ("rate_limit", 2, "OPENROUTER_UNAVAILABLE"),
     ("bad_json", 2, "OPENROUTER_INVALID_OUTPUT"),
     ("schema", 2, "OPENROUTER_INVALID_OUTPUT"),
+    ("coerced_confidence", 2, "OPENROUTER_INVALID_OUTPUT"),
+    ("truncated", 2, "OPENROUTER_INVALID_OUTPUT"),
+    ("refusal", 2, "OPENROUTER_INVALID_OUTPUT"),
     ("unauthorized", 1, "OPENROUTER_REQUEST_REJECTED"),
 ])
 def test_bounded_failures(mocked_extract, caplog, mode, expected_attempts, code):
@@ -139,6 +162,12 @@ def test_bounded_failures(mocked_extract, caplog, mode, expected_attempts, code)
             return httpx.Response(401)
         if mode == "bad_json":
             return httpx.Response(200, text="not json")
+        if mode == "coerced_confidence":
+            return _response(gstin=_field(), classification_confidence="0.99")
+        if mode == "truncated":
+            return _response(gstin=_field(), finish_reason="length")
+        if mode == "refusal":
+            return _response(gstin=_field(), refusal="Refused")
         return _response(gstin=_field(), classification_confidence=2)
 
     result = mocked_extract(respond)
@@ -163,12 +192,48 @@ def test_missing_configuration_is_controlled(mocked_extract):
     assert result.gstin is None
 
 
+def test_extractor_reuses_injected_runnable_and_prompt(monkeypatch):
+    calls = []
+    prompt_loads = []
+    from src.services import extraction
+
+    def load_files(package):
+        prompt_loads.append(package)
+        from importlib.resources import files
+        return files(package)
+
+    def invoke(messages):
+        calls.append(messages)
+        parsed = DocumentExtractionFields(
+            classified_type=DocumentType.GST_CERTIFICATE, classification_confidence=0.99,
+            legal_name=None, pan=None, gstin=_field(), account_holder_name=None,
+            account_number=None, ifsc=None,
+        )
+        return {
+            "raw": AIMessage(content="", response_metadata={"finish_reason": "stop"}),
+            "parsed": parsed, "parsing_error": None,
+        }
+
+    monkeypatch.setattr(extraction, "files", load_files)
+    extractor = DocumentExtractor(
+        OpenRouterSettings(_env_file=None), load_policy(), runnable=RunnableLambda(invoke),
+    )
+    for slot in (DocumentType.GST_CERTIFICATE, DocumentType.PAN_DOCUMENT):
+        document_id = uuid4()
+        result = extractor.extract_document(_fixture(), document_id, slot)
+        assert result.document_id == document_id
+        assert result.gstin.value == GSTIN
+        assert json.loads(calls[-1][1].content)["expected_slot"] == slot.value
+    assert prompt_loads == ["src"]
+    assert len(calls) == 2
+
+
 @pytest.mark.skipif(os.getenv("RUN_LIVE_OPENROUTER") != "1", reason="Opt-in live OpenRouter test")
 def test_live_openrouter_gst():
     settings = OpenRouterSettings()
     assert settings.configured, "Set OPENROUTER_API_KEY and OPENROUTER_MODEL"
-    result = extract_document(
-        _fixture(), uuid4(), DocumentType.GST_CERTIFICATE, settings, load_policy(),
+    result = DocumentExtractor(settings, load_policy()).extract_document(
+        _fixture(), uuid4(), DocumentType.GST_CERTIFICATE,
     )
     assert result.classified_type == DocumentType.GST_CERTIFICATE, result.warnings
     assert result.gstin is not None, result.warnings

@@ -5,7 +5,6 @@ from src.settings import Policy
 
 class PDFReadError(Exception):
     """An upload could not be read within the document policy limits."""
-    super().__init__()
 
 
 def read_pdf_pages(data: bytes, policy: Policy) -> dict[int, str]:

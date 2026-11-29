@@ -1,42 +1,28 @@
 import json
 import logging
 import re
-from importlib.resources import files
+
+from pathlib import Path
 from time import sleep
 from uuid import UUID
 
-import httpx
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable
+from langchain_openai import ChatOpenAI
+from langsmith import tracing_context
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAIError
 
 from src.models.schemas import DocumentExtraction, DocumentExtractionFields, DocumentType, ExtractedValue
 from src.services.document import PDFReadError, read_pdf_pages
 from src.services.validation import valid_account, valid_gstin, valid_ifsc, valid_pan
 from src.settings import OpenRouterSettings, Policy
 
-_URL = "https://openrouter.ai/api/v1/chat/completions"
+_BASE_URL = "https://openrouter.ai/api/v1"
 _RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 _FIELD_NAMES = (
     "legal_name", "pan", "gstin", "account_holder_name", "account_number", "ifsc",
 )
 _LOGGER = logging.getLogger(__name__)
-
-
-def _strict_schema() -> dict:
-    schema = DocumentExtractionFields.model_json_schema()
-
-    def require_properties(node: dict) -> None:
-        node.pop("default", None)
-        if "properties" in node:
-            node["required"] = list(node["properties"])
-        for value in node.values():
-            if isinstance(value, dict):
-                require_properties(value)
-            elif isinstance(value, list):
-                for item in value:
-                    if isinstance(item, dict):
-                        require_properties(item)
-
-    require_properties(schema)
-    return schema
 
 
 def _failure(document_id: UUID, code: str) -> DocumentExtraction:
@@ -60,98 +46,103 @@ def _has_source(field: ExtractedValue, pages: dict[int, str]) -> bool:
     )
 
 
-def _verify_evidence(
-    result: DocumentExtractionFields, document_id: UUID, pages: dict[int, str], policy: Policy,
-) -> DocumentExtraction:
-    validators = {
-        "pan": valid_pan, "gstin": valid_gstin, "ifsc": valid_ifsc,
-        "account_number": lambda value: valid_account(value, policy),
-    }
-    verified: dict[str, ExtractedValue | None] = {}
-    warnings = []
-    for name in _FIELD_NAMES:
-        field = getattr(result, name)
-        verified[name] = None
-        if field is None or field.value is None or result.classified_type == DocumentType.UNKNOWN:
-            continue
-        if not _has_source(field, pages):
-            warnings.append(f"EVIDENCE_UNVERIFIED:{name}")
-        elif name in validators and not validators[name](field.value):
-            warnings.append(f"INVALID_EXTRACTED_FORMAT:{name}")
-        else:
-            verified[name] = field
-    return DocumentExtraction(
-        document_id=document_id, classified_type=result.classified_type,
-        classification_confidence=result.classification_confidence,
-        warnings=warnings, **verified,
-    )
+class DocumentExtractor:
+    """Reuse one structured-output model for all documents in a workflow."""
 
+    def __init__(
+        self, settings: OpenRouterSettings, policy: Policy, *,
+        runnable: Runnable | None = None,
+    ) -> None:
+        self.policy = policy
+        self._prompt = (Path(__file__).resolve().parents[1] / "prompts"/ "document_extract.txt").read_text(encoding="utf-8")
+        self._runnable = runnable
+        if self._runnable is None and settings.configured:
+            model = ChatOpenAI(
+                model=settings.model.strip(),
+                api_key=settings.api_key.get_secret_value().strip(),
+                base_url=_BASE_URL,
+                use_responses_api=False,
+                timeout=settings.timeout_seconds,
+                max_tokens=2000,
+                # Keep one shared retry budget for transport and parsing failures.
+                max_retries=0,
+                extra_body={"provider": {"require_parameters": True}},
+            )
+            self._runnable = model.with_structured_output(
+                DocumentExtractionFields, method="json_schema", strict=True, include_raw=True,
+            )
 
-def _parse_response(response: httpx.Response) -> DocumentExtractionFields:
-    choice = response.json()["choices"][0]
-    message = choice["message"]
-    if choice["finish_reason"] != "stop" or message.get("refusal"):
-        raise ValueError("Incomplete extraction response")
-    return DocumentExtractionFields.model_validate_json(message["content"], strict=True)
+    def extract_document(
+        self, data: bytes, document_id: UUID, expected_type: DocumentType,
+    ) -> DocumentExtraction:
+        try:
+            pages = read_pdf_pages(data, self.policy)
+        except PDFReadError as exc:
+            return _failure(document_id, str(exc))
+        if self._runnable is None:
+            return _failure(document_id, "OPENROUTER_NOT_CONFIGURED")
 
-
-def _request_extraction(
-    client: httpx.Client, pages: dict[int, str], document_id: UUID,
-    expected_type: DocumentType, settings: OpenRouterSettings, policy: Policy,
-) -> DocumentExtraction:
-    prompt = files("src").joinpath("prompts", "document_extract.txt").read_text(encoding="utf-8")
-    payload = {
-        "model": settings.model.strip(),
-        "provider": {"require_parameters": True},
-        "max_tokens": 2000,
-        "messages": [
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": json.dumps({
+        messages = [
+            SystemMessage(content=self._prompt),
+            HumanMessage(content=json.dumps({
                 "expected_slot": expected_type.value,
                 "pages": [{"page_number": number, "text": text} for number, text in pages.items()],
-            }, ensure_ascii=False)},
-        ],
-        "response_format": {"type": "json_schema", "json_schema": {
-            "name": "vendor_document", "strict": True, "schema": _strict_schema(),
-        }},
-    }
-    for attempt in range(2):
-        try:
-            response = client.post(
-                _URL, json=payload, follow_redirects=False,
-                headers={"Authorization": f"Bearer {settings.api_key.get_secret_value().strip()}"},
-                timeout=settings.timeout_seconds,
-            )
-            if response.status_code in _RETRYABLE_STATUS:
+            }, ensure_ascii=False)),
+        ]
+        for attempt in range(2):
+            try:
+                # Prompts and model outputs can contain sensitive document data.
+                with tracing_context(enabled=False):
+                    response = self._runnable.invoke(messages)
+            except APITimeoutError:
+                code = "OPENROUTER_TIMEOUT"
+            except APIConnectionError:
                 code = "OPENROUTER_UNAVAILABLE"
-            elif not response.is_success:
-                return _failure(document_id, "OPENROUTER_REQUEST_REJECTED")
+            except APIStatusError as exc:
+                if exc.status_code not in _RETRYABLE_STATUS:
+                    return _failure(document_id, "OPENROUTER_REQUEST_REJECTED")
+                code = "OPENROUTER_UNAVAILABLE"
+            except (OpenAIError, ValueError, TypeError, AttributeError, KeyError, IndexError):
+                # The SDK may reject incomplete or malformed responses before returning a raw message.
+                code = "OPENROUTER_INVALID_OUTPUT"
             else:
-                result = _parse_response(response)
-                return _verify_evidence(result, document_id, pages, policy)
-        except httpx.TimeoutException:
-            code = "OPENROUTER_TIMEOUT"
-        except httpx.TransportError:
-            code = "OPENROUTER_UNAVAILABLE"
-        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-            code = "OPENROUTER_INVALID_OUTPUT"
-        if attempt == 0:
-            sleep(0.25)
-    return _failure(document_id, code)
+                raw = response.get("raw")
+                parsed = response.get("parsed")
+                if (
+                    isinstance(raw, AIMessage)
+                    and raw.response_metadata.get("finish_reason") == "stop"
+                    and not raw.additional_kwargs.get("refusal")
+                    and response.get("parsing_error") is None
+                    and isinstance(parsed, DocumentExtractionFields)
+                ):
+                    return self._verify_evidence(parsed, document_id, pages)
+                code = "OPENROUTER_INVALID_OUTPUT"
+            if attempt == 0:
+                sleep(0.25)
+        return _failure(document_id, code)
 
-
-def extract_document(
-    data: bytes, document_id: UUID, expected_type: DocumentType,
-    settings: OpenRouterSettings, policy: Policy, *, client: httpx.Client | None = None,
-) -> DocumentExtraction:
-    """Read a PDF and extract only fields supported by its source pages."""
-    try:
-        pages = read_pdf_pages(data, policy)
-    except PDFReadError as exc:
-        return _failure(document_id, str(exc))
-    if not settings.configured:
-        return _failure(document_id, "OPENROUTER_NOT_CONFIGURED")
-    if client is not None:
-        return _request_extraction(client, pages, document_id, expected_type, settings, policy)
-    with httpx.Client() as owned_client:
-        return _request_extraction(owned_client, pages, document_id, expected_type, settings, policy)
+    def _verify_evidence(
+        self, result: DocumentExtractionFields, document_id: UUID, pages: dict[int, str],
+    ) -> DocumentExtraction:
+        validators = {
+            "pan": valid_pan, "gstin": valid_gstin, "ifsc": valid_ifsc,
+            "account_number": lambda value: valid_account(value, self.policy),
+        }
+        verified: dict[str, ExtractedValue | None] = {}
+        warnings = []
+        for name in _FIELD_NAMES:
+            field = getattr(result, name)
+            verified[name] = None
+            if field is None or field.value is None or result.classified_type == DocumentType.UNKNOWN:
+                continue
+            if not _has_source(field, pages):
+                warnings.append(f"EVIDENCE_UNVERIFIED:{name}")
+            elif name in validators and not validators[name](field.value):
+                warnings.append(f"INVALID_EXTRACTED_FORMAT:{name}")
+            else:
+                verified[name] = field
+        return DocumentExtraction(
+            document_id=document_id, classified_type=result.classified_type,
+            classification_confidence=result.classification_confidence,
+            warnings=warnings, **verified,
+        )

@@ -32,6 +32,8 @@ Screening queries registered vendors and active internal blocklist entries in Po
 
 Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` to run live extraction. Choose a model and provider that support [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs). The service sends machine-readable page text to OpenRouter and checks each returned excerpt against its cited page. Use synthetic documents for the smoke test. Scanned PDFs need a text layer before they can be processed.
 
+Create one `DocumentExtractor(settings, policy)` and call its `extract_document(data, document_id, expected_type)` method for each upload. It reuses a LangChain structured-output Runnable and keeps the total request budget to two attempts per document.
+
 ```powershell
 python -m scripts.generate_fixtures
 python -m pytest -q tests/test_extraction.py
