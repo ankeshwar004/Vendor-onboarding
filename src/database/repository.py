@@ -4,7 +4,8 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from src.models.schemas import CheckResult, DecisionResult, RunStatus, UploadedDocument
+from src.models.schemas import CheckResult, DecisionResult, DocumentExtraction, DocumentType, RunStatus, UploadedDocument
+from src.utils.logger import mask_last_four
 
 
 def initialize_schema(conn: Connection) -> None:
@@ -54,7 +55,7 @@ def create_run(
 
 def get_run(conn: Connection, run_id: UUID) -> dict | None:
     return conn.execute(
-        """SELECT r.*, d.decision, d.summary AS decision_summary
+        """SELECT r.*, d.decision, d.summary AS decision_summary, d.reason_codes, d.corrective_actions
            FROM workflow_runs r LEFT JOIN decisions d ON d.run_id = r.id WHERE r.id = %s""",
         (run_id,),
     ).fetchone()
@@ -72,12 +73,62 @@ def finish_run(conn: Connection, run_id: UUID, status: RunStatus, error_code: st
 
 def add_event(
     conn: Connection, run_id: UUID, sequence_no: int, event_type: str, stage: str, status: str,
+    *, safe_payload: dict | None = None,
 ) -> None:
     conn.execute(
-        """INSERT INTO run_events (run_id, sequence_no, event_type, stage, status)
-           VALUES (%s,%s,%s,%s,%s) ON CONFLICT (run_id, sequence_no) DO NOTHING""",
-        (run_id, sequence_no, event_type, stage, status),
+        """INSERT INTO run_events (run_id, sequence_no, event_type, stage, status, safe_payload)
+           VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (run_id, sequence_no) DO NOTHING""",
+        (run_id, sequence_no, event_type, stage, status, Jsonb(safe_payload or {})),
     )
+    conn.execute("UPDATE workflow_runs SET current_stage = %s WHERE id = %s", (stage, run_id))
+
+
+def save_extraction(conn: Connection, run_id: UUID, result: DocumentExtraction) -> None:
+    status = "UNKNOWN" if result.classified_type == DocumentType.UNKNOWN else "CLASSIFIED"
+    conn.execute(
+        """UPDATE documents SET classified_type = %s, classification_confidence = %s,
+           extraction_status = %s WHERE id = %s""",
+        (result.classified_type.value, result.classification_confidence, status, result.document_id),
+    )
+    for name in ("legal_name", "pan", "gstin", "account_holder_name", "account_number", "ifsc"):
+        field = getattr(result, name)
+        if field is None or field.value is None or field.evidence is None:
+            continue
+        masked = mask_last_four(field.value) if name in {"pan", "gstin", "account_number"} else field.value
+        conn.execute(
+            """INSERT INTO extracted_fields
+               (run_id, document_id, field_name, value_masked, confidence, page_number, evidence_excerpt)
+               VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (run_id, result.document_id, name, masked, field.confidence, field.evidence.page_number, "[redacted]"),
+        )
+
+
+def get_run_report(conn: Connection, run_id: UUID) -> dict | None:
+    run = get_run(conn, run_id)
+    if run is None:
+        return None
+    return {
+        "run": run,
+        "events": list_events(conn, run_id),
+        "documents": conn.execute(
+            """SELECT id, expected_type, classified_type, classification_confidence, extraction_status
+               FROM documents WHERE submission_id = %s ORDER BY expected_type, id""",
+            (run["submission_id"],),
+        ).fetchall(),
+        "extractions": conn.execute(
+            "SELECT * FROM extracted_fields WHERE run_id = %s ORDER BY document_id, field_name",
+            (run_id,),
+        ).fetchall(),
+        "checks": conn.execute(
+            "SELECT * FROM check_results WHERE run_id = %s ORDER BY check_code, id", (run_id,),
+        ).fetchall(),
+        "notifications": conn.execute(
+            "SELECT * FROM notifications WHERE run_id = %s ORDER BY channel", (run_id,),
+        ).fetchall(),
+        "vendor_id": conn.execute(
+            "SELECT id FROM vendors WHERE source_submission_id = %s", (run["submission_id"],),
+        ).fetchone(),
+    }
 
 
 def list_events(conn: Connection, run_id: UUID) -> list[dict]:
