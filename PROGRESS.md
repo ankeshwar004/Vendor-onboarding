@@ -4,10 +4,10 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 
 ## Current status
 
-- Overall state: Phase 3 implementation and mocked-provider tests are complete. Live PostgreSQL and OpenRouter verification are pending.
-- Current phase: Phase 3. Live GST extraction acceptance is pending configuration.
-- Latest completed work: Added page-aware PDF extraction, OpenRouter structured extraction, evidence verification, and synthetic PDF fixtures.
-- Next task: Verify a synthetic GST extraction with a configured OpenRouter model and verify PostgreSQL with test credentials.
+- Overall state: Phase 4 backend implemented. Live OpenRouter acceptance is pending configuration.
+- Current phase: Phase 4. Streamlit work has not started.
+- Latest completed work: Compiled the typed workflow with conditional routing, reusable extraction, PostgreSQL audit and report persistence, vendor registration, and the in-app inbox.
+- Next task: Run the synthetic backend happy path with a configured OpenRouter key and model.
 
 ## Phase tracking
 
@@ -15,10 +15,10 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 |---|---|---|---|
 | Planning | Requirements, architecture, rules, phased plan | Complete | `PLAN.md` created and repository structure confirmed. |
 | 0 | Confirm rubric and freeze scope | Blocked | `CASE_STUDY.pdf` is not currently present; add and review it. |
-| 1 | Project skeleton, configuration, database | Blocked | Implementation and unit tests are complete. Live PostgreSQL acceptance is pending credentials. |
-| 2 | Deterministic domain core | Complete | Unit tests cover identifier formats, decision precedence, and missing evidence. Live screening queries remain unverified. |
+| 1 | Project skeleton, configuration, database | Complete | PostgreSQL connectivity, isolated schema initialization, and repository round trip verified. |
+| 2 | Deterministic domain core | Complete | Unit tests cover identifier formats, decision precedence, and missing evidence. |
 | 3 | PDF and LLM extraction vertical slice | Blocked | Implemented and tested with mocked HTTP. Live acceptance requires OpenRouter credentials and a structured-output-capable model. |
-| 4 | Happy-path LangGraph and persistence | Not started | Requires Phases 1–3. |
+| 4 | Happy-path LangGraph and persistence | Blocked | Verified routing, approval, audit, report, notification, and rollback against PostgreSQL with mocked model output. Live-provider acceptance requires OpenRouter configuration. |
 | 5 | Streamlit demonstration UI | Not started | Build on the persisted happy path. |
 | 6 | Required edge cases and scenario tests | Not started | Generate synthetic fixtures after happy path passes. |
 | 7 | Deployment and reliability pass | Not started | Provision managed PostgreSQL and Streamlit deployment. |
@@ -39,13 +39,13 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 - [x] Added logging and sensitive-data masking helpers and documented Phase 1 setup.
 - [x] Added policy-configured normalization, form validation, RapidFuzz name matching, document checks, screening, and deterministic decisions.
 - [x] Added bounded PDF reading, strict OpenRouter response parsing, source-page evidence checks, and reproducible synthetic PDF fixtures.
+- [x] Built typed LangGraph nodes and routing, persisted the audit and report, and added transactional registration and in-app delivery.
 
 ## Remaining P0 tasks
 
 - [ ] Review `CASE_STUDY.pdf` and map every rubric/submission requirement.
-- [ ] Apply the schema and run the repository integration test with PostgreSQL credentials.
 - [ ] Run the opt-in live OpenRouter smoke test on the synthetic GST certificate.
-- [ ] Build and persist the LangGraph happy path.
+- [ ] Run the live-provider LangGraph happy path with all three synthetic PDFs.
 - [ ] Build Streamlit submission, live progress, report, dashboard, and inbox views.
 - [ ] Generate synthetic PDFs and pass all five required scenarios.
 - [ ] Deploy, perform reliability/privacy checks, and finish submission documentation.
@@ -60,14 +60,15 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | `python -m scripts.generate_fixtures` and `python -m pytest -q tests/test_extraction.py` with the same dependency path | 22 passed, 1 skipped | Generated GST, PAN, bank, and no-text PDFs. Mocked extraction tests passed. |
 | 29 Nov 2026 | `python -m pytest -q -rs` with the same dependency path | 44 passed, 2 skipped | Live OpenRouter smoke and PostgreSQL integration tests skipped. |
 | 29 Nov 2026 | `python -m pytest -q -rs` after the LangChain extraction refactor | 48 passed, 2 skipped | Mocked transport verified strict schema, refusal and truncation handling, and retries. An injected Runnable test verified reuse. Live OpenRouter and PostgreSQL remain pending. |
+| 29 Nov 2026 | `python -m pytest -q tests/test_database.py` with the configured URL supplied as `TEST_DATABASE_URL` | 5 passed | The isolated PostgreSQL repository round trip passed. |
+| 29 Nov 2026 | `python -m pytest -q -rs` with `RUN_CONFIGURED_WORKFLOW_DB=1` and local dependency path | 53 passed, 3 skipped | Five workflow scenarios passed against PostgreSQL in an isolated schema. The suite skipped the separately verified repository round trip and both live OpenRouter tests. |
 
 ## Blockers and risks
 
 | Item | State | Impact | Resolution |
 |---|---|---|---|
 | Candidate guide unavailable | Blocking Phase 0 | Exact PS-2 rubric and submission requirements cannot be verified. | Add `CASE_STUDY.pdf`, then update the rubric checklist and plan if needed. |
-| OpenRouter configuration unavailable | Blocking Phase 3 live acceptance | Provider compatibility and live GST extraction remain unverified. | Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`, then run the documented opt-in test. |
-| PostgreSQL credentials unavailable | Blocking Phase 1 verification | No `.env`, `DATABASE_URL`, or `TEST_DATABASE_URL` was available. | Configure database credentials and run the initialization command and test suite in `README.md`. |
+| OpenRouter configuration unavailable | Blocking live acceptance for Phases 3–4 | Live extraction and the real-provider workflow happy path remain unverified. | Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`, then run the documented opt-in tests. |
 
 ## Decisions and scope changes
 
