@@ -1,0 +1,91 @@
+import logging
+from uuid import uuid4
+
+import pytest
+from pydantic import SecretStr, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from psycopg import sql
+
+from src.database import repository as repo
+from src.database.connection import create_pool
+from src.models.schemas import DocumentExtraction, VendorSubmissionInput
+from src.settings import Settings
+from src.utils.logger import account_fingerprint, log_run_event, mask_last_four
+
+
+def test_missing_configuration(monkeypatch):
+    for name in ("DATABASE_URL", "APP_HMAC_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(ValidationError, match="database_url") as exc:
+        Settings(_env_file=None)
+    assert "app_hmac_secret" in str(exc.value)
+
+
+def test_invalid_pool_bounds_and_secret_redaction():
+    with pytest.raises(ValidationError, match="Minimum database pool") as exc:
+        Settings(database_url="postgresql://user:private-password@localhost/test",
+                 app_hmac_secret="private-key", database_pool_min_size=3,
+                 database_pool_max_size=2, _env_file=None)
+    assert "private-password" not in str(exc.value)
+    assert "private-key" not in str(exc.value)
+
+
+def test_masking_and_safe_log(caplog):
+    raw = "000012345678"
+    submission = VendorSubmissionInput(bank_account_number=raw)
+    assert raw not in repr(submission)
+    assert mask_last_four(raw) == "****5678"
+    assert mask_last_four("1234") == "****"
+    assert account_fingerprint(raw, SecretStr("one")) != account_fingerprint(raw, SecretStr("two"))
+    run_id = uuid4()
+    with caplog.at_level(logging.INFO):
+        log_run_event(logging.getLogger("vendor_guard"), "RUN_STARTED", run_id)
+    assert str(run_id) in caplog.text
+    assert raw not in caplog.text
+
+
+def test_extraction_rejects_invalid_confidence_and_extra_fields():
+    with pytest.raises(ValidationError) as exc:
+        DocumentExtraction(document_id=uuid4(), classified_type="UNKNOWN",
+                           classification_confidence=1.5, unexpected="value")
+    assert {error["loc"] for error in exc.value.errors()} == {
+        ("classification_confidence",), ("unexpected",)
+    }
+
+
+class TestDatabaseConfig(BaseSettings):
+    __test__ = False
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    test_database_url: SecretStr = SecretStr("")
+
+
+def test_postgres_run_round_trip():
+    url = TestDatabaseConfig().test_database_url
+    if not url.get_secret_value().strip():
+        pytest.skip("TEST_DATABASE_URL is not configured")
+    settings = Settings(database_url=url, app_hmac_secret="synthetic", _env_file=None)
+    with create_pool(settings) as pool:
+        pool.wait(timeout=settings.database_timeout_seconds)
+        with pool.connection() as conn:
+            with conn.transaction(force_rollback=True):
+                schema = sql.Identifier(f"test_{uuid4().hex}")
+                conn.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+                conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(schema))
+                repo.initialize_schema(conn)
+                repo.initialize_schema(conn)
+                submission_id, run_id = uuid4(), uuid4()
+                repo.create_submission(
+                    conn, submission_id, legal_name="Synthetic Vendor",
+                    normalized_legal_name="SYNTHETIC VENDOR", contact_name="Demo",
+                    contact_email="demo@example.test", contact_phone="", gstin="", pan="",
+                    bank_holder_name="", normalized_bank_holder_name="",
+                    account_fingerprint=None, account_last4=None, ifsc="",
+                )
+                repo.create_run(conn, run_id, submission_id, graph_version="1", policy_version="1")
+                assert repo.get_run(conn, run_id)["submission_id"] == submission_id
+                repo.add_event(conn, run_id, 2, "SECOND", "validation", "DONE")
+                repo.add_event(conn, run_id, 1, "FIRST", "initialize", "DONE")
+                repo.add_event(conn, run_id, 1, "DUPLICATE", "initialize", "DONE")
+                assert [event["event_type"] for event in repo.list_events(conn, run_id)] == [
+                    "FIRST", "SECOND"
+                ]

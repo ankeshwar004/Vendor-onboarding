@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vendor-guard"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic[email]>=2,<3",
+    "pydantic-settings>=2,<3",
+    "psycopg[binary,pool]>=3,<4",
+    "rapidfuzz>=3,<4",
+    "PyYAML>=6,<7",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+diagram = ["eralchemy2",
+           "sqlalchemy",
+        ]
+
+[tool.setuptools.packages.find]
+include = ["src", "src.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"src.database" = ["schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
