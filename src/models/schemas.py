@@ -75,21 +75,21 @@ class UploadedDocument(BaseModel):
 
 class SourceEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    page_number: int = Field(ge=1)
+    page_number: int = Field(ge=1, strict=True)
     excerpt: str = Field(max_length=240)
 
 
 class ExtractedValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str | None = Field(max_length=250)
-    confidence: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1, strict=True)
     evidence: SourceEvidence | None
 
 
 class DocumentExtractionFields(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     classified_type: DocumentType
-    classification_confidence: float = Field(ge=0, le=1)
+    classification_confidence: float = Field(ge=0, le=1, strict=True)
     legal_name: ExtractedValue | None = None
     pan: ExtractedValue | None = None
     gstin: ExtractedValue | None = None
