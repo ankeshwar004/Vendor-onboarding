@@ -129,13 +129,48 @@ def test_invalid_identifier_with_genuine_evidence_is_null(mocked_extract):
 @pytest.mark.parametrize(("data", "code"), [
     (b"not a PDF", "PDF_INVALID"),
     (b"%PDF-broken", "PDF_INVALID"),
-    (_fixture("no_text.pdf"), "PDF_NO_TEXT"),
 ])
 def test_unreadable_pdf_never_calls_provider(mocked_extract, data, code):
     result = mocked_extract(lambda request: pytest.fail("Unexpected HTTP call"), data)
     assert result.classified_type == DocumentType.UNKNOWN
     assert result.gstin is None
     assert result.warnings == [code]
+
+
+def test_scanned_pdf_uses_local_ocr_and_preserves_page(monkeypatch):
+    recognized = "GST Registration Certificate\nGSTIN: 27ABCDE1234F1Z5"
+    calls = []
+
+    def local_ocr(page, policy):
+        calls.append((page.number, policy.ocr_confidence_threshold))
+        return recognized
+
+    monkeypatch.setattr("src.services.document._ocr_page", local_ocr)
+    pages = read_pdf_pages(_fixture("scanned_gst_certificate.pdf"), load_policy())
+    assert pages == {1: recognized}
+    assert calls == [(0, 0.60)]
+
+
+def test_unreadable_scan_is_controlled_pending_result(mocked_extract, monkeypatch):
+    monkeypatch.setattr("src.services.document._ocr_page", lambda page, policy: "")
+    result = mocked_extract(
+        lambda request: pytest.fail("Unexpected HTTP call"),
+        _fixture("unreadable_scan.pdf"),
+    )
+    assert result.classified_type == DocumentType.UNKNOWN
+    assert result.warnings == ["PDF_OCR_LOW_CONFIDENCE"]
+
+
+def test_missing_local_ocr_is_controlled(mocked_extract, monkeypatch):
+    def unavailable(page, policy):
+        raise PDFReadError("OCR_UNAVAILABLE")
+
+    monkeypatch.setattr("src.services.document._ocr_page", unavailable)
+    result = mocked_extract(
+        lambda request: pytest.fail("Unexpected HTTP call"),
+        _fixture("scanned_gst_certificate.pdf"),
+    )
+    assert result.warnings == ["OCR_UNAVAILABLE"]
 
 
 @pytest.mark.parametrize(("mode", "expected_attempts", "code"), [
