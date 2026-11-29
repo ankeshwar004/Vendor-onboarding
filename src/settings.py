@@ -39,6 +39,8 @@ class Policy(BaseModel):
     account_min_digits: int = Field(ge=1)
     account_max_digits: int = Field(ge=1)
     max_pdf_bytes: int = Field(ge=1)
+    max_pdf_pages: int = Field(default=20, ge=1, le=100)
+    max_pdf_text_chars: int = Field(default=20000, ge=1, le=100000)
 
     @model_validator(mode="after")
     def validate_account_bounds(self) -> Self:
@@ -50,3 +52,18 @@ class Policy(BaseModel):
 def load_policy(path: Path = Path("config/policy.yml")) -> Policy:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return Policy(**data)
+
+
+class OpenRouterSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore",
+        hide_input_in_errors=True, env_prefix="OPENROUTER_",
+    )
+
+    api_key: SecretStr | None = None
+    model: str = ""
+    timeout_seconds: float = Field(default=20, gt=0, le=60)
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key and self.api_key.get_secret_value().strip() and self.model.strip())
