@@ -36,6 +36,10 @@ def normalize_phone(value: str) -> str:
     return re.sub(r"[ ()-]", "", value).removeprefix("+91")
 
 
+def valid_phone(value: str) -> bool:
+    return re.fullmatch(r"[6-9][0-9]{9}", normalize_phone(value)) is not None
+
+
 def valid_pan(value: str) -> bool:
     return re.fullmatch(_PAN, normalize_identifier(value)) is not None
 
@@ -107,7 +111,7 @@ def validate_submission(
         ("gstin", form.gstin, valid_gstin(form.gstin), "GSTIN_FORMAT"),
         ("ifsc", form.ifsc, valid_ifsc(form.ifsc), "IFSC_FORMAT"),
         ("bank_account_number", account, valid_account(account, policy), "ACCOUNT_FORMAT"),
-        ("contact_phone", form.contact_phone, bool(re.fullmatch(r"[0-9]{10}", form.contact_phone)), "PHONE_FORMAT"),
+        ("contact_phone", form.contact_phone, valid_phone(form.contact_phone), "PHONE_FORMAT"),
     ):
         if value.strip() and not valid:
             issue(code, field, f"Correct the {field.replace('_', ' ')} format.")
@@ -122,8 +126,10 @@ def validate_submission(
     slots = Counter(doc.expected_type for doc in documents)
     ids = Counter(doc.document_id for doc in documents)
     for slot in REQUIRED_DOCUMENTS:
-        if slots[slot] != 1:
-            issue(f"REQ_{slot.value}", slot.value, f"Provide exactly one {slot.value} PDF.")
+        if slots[slot] == 0:
+            issue(f"REQ_{slot.value}", slot.value, f"Upload the missing {slot.value} PDF.")
+        elif slots[slot] > 1:
+            issue(f"REQ_{slot.value}", slot.value, f"Keep only one {slot.value} PDF.")
     for doc in documents:
         if ids[doc.document_id] != 1 or not valid_pdf_metadata(doc, policy):
             issue("PDF_FILE", doc.expected_type.value, "Upload a separate PDF within the size limit.")
@@ -131,5 +137,5 @@ def validate_submission(
     return CheckResult(
         check_code=FORM_CHECK, status=CheckStatus.FAIL if issues else CheckStatus.PASS,
         severity=Severity.PENDING if issues else Severity.INFO,
-        message="Correct the submission fields and uploads." if issues else "Submission metadata and fields are valid.",
+        message=f"{len(issues)} submission item(s) need attention." if issues else "Submission metadata and fields are valid.",
     ), issues
