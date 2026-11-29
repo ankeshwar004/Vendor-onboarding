@@ -4,10 +4,10 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 
 ## Current status
 
-- Overall state: Phase 4 backend implemented. Live OpenRouter acceptance is pending configuration.
-- Current phase: Phase 4. Streamlit work has not started.
-- Latest completed work: Compiled the typed workflow with conditional routing, reusable extraction, PostgreSQL audit and report persistence, vendor registration, and the in-app inbox.
-- Next task: Run the synthetic backend happy path with a configured OpenRouter key and model.
+- Overall state: Phase 6 scenario verification complete with mocked model responses and real PostgreSQL. Live OpenRouter verification remains blocked.
+- Current phase: Phase 6 complete. Phase 7 has not started.
+- Latest completed work: Verified all five required UI outcomes and additional workflow failure cases. Fixed missing redacted evidence on persisted checks and added a rejection review action.
+- Next task: Configure an eligible OpenRouter model endpoint and rerun the live synthetic smoke tests.
 
 ## Phase tracking
 
@@ -17,10 +17,10 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 | 0 | Confirm rubric and freeze scope | Blocked | `CASE_STUDY.pdf` is not currently present; add and review it. |
 | 1 | Project skeleton, configuration, database | Complete | PostgreSQL connectivity, isolated schema initialization, and repository round trip verified. |
 | 2 | Deterministic domain core | Complete | Unit tests cover identifier formats, decision precedence, and missing evidence. |
-| 3 | PDF and LLM extraction vertical slice | Blocked | Implemented and tested with mocked HTTP. Live acceptance requires OpenRouter credentials and a structured-output-capable model. |
-| 4 | Happy-path LangGraph and persistence | Blocked | Verified routing, approval, audit, report, notification, and rollback against PostgreSQL with mocked model output. Live-provider acceptance requires OpenRouter configuration. |
-| 5 | Streamlit demonstration UI | Not started | Build on the persisted happy path. |
-| 6 | Required edge cases and scenario tests | Not started | Generate synthetic fixtures after happy path passes. |
+| 3 | PDF and LLM extraction vertical slice | Blocked | Mocked HTTP tests pass. The configured OpenRouter model has no routable endpoint for the strict structured-output request. |
+| 4 | Happy-path LangGraph and persistence | Blocked | PostgreSQL workflow tests pass with mocked output. The live run persisted `PENDING` because the provider rejected extraction. |
+| 5 | Streamlit demonstration UI | Complete | Local server and UI workflow smoke-tested with isolated PostgreSQL and a mocked provider. |
+| 6 | Required edge cases and scenario tests | Complete | All five expected outcomes were verified with Streamlit AppTest, real LangGraph and isolated PostgreSQL. The bank evidence assertion passed on retest. |
 | 7 | Deployment and reliability pass | Not started | Provision managed PostgreSQL and Streamlit deployment. |
 | 8 | Submission polish | Not started | README, demo script, clean-install and full-suite checks. |
 | 9 | Optional improvements | Deferred | Start only after every P0 acceptance criterion passes. |
@@ -40,14 +40,14 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 - [x] Added policy-configured normalization, form validation, RapidFuzz name matching, document checks, screening, and deterministic decisions.
 - [x] Added bounded PDF reading, strict OpenRouter response parsing, source-page evidence checks, and reproducible synthetic PDF fixtures.
 - [x] Built typed LangGraph nodes and routing, persisted the audit and report, and added transactional registration and in-app delivery.
+- [x] Built the Streamlit console and wired its report and inbox to persisted PostgreSQL records.
+- [x] Generated the bank ownership mismatch fixture and verified all five required scenarios. Additional coverage passed for missing documents, bounded extraction failure, duplicates, and incomplete mandatory verification.
 
 ## Remaining P0 tasks
 
 - [ ] Review `CASE_STUDY.pdf` and map every rubric/submission requirement.
 - [ ] Run the opt-in live OpenRouter smoke test on the synthetic GST certificate.
 - [ ] Run the live-provider LangGraph happy path with all three synthetic PDFs.
-- [ ] Build Streamlit submission, live progress, report, dashboard, and inbox views.
-- [ ] Generate synthetic PDFs and pass all five required scenarios.
 - [ ] Deploy, perform reliability/privacy checks, and finish submission documentation.
 
 ## Test results
@@ -63,13 +63,19 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | `python -m pytest -q tests/test_database.py` with the configured URL supplied as `TEST_DATABASE_URL` | 5 passed | The isolated PostgreSQL repository round trip passed. |
 | 29 Nov 2026 | `python -m pytest -q -rs` with `RUN_CONFIGURED_WORKFLOW_DB=1` and local dependency path | 53 passed, 3 skipped | Five workflow scenarios passed against PostgreSQL in an isolated schema. The suite skipped the separately verified repository round trip and both live OpenRouter tests. |
 | 29 Nov 2026 | `python -m pytest -q -rs` with the configured URL supplied as `TEST_DATABASE_URL` | 54 passed, 2 skipped | The `VendorRepository` refactor passed the PostgreSQL round trip and all five workflow scenarios, including finalization rollback. The live OpenRouter tests were skipped. |
+| 29 Nov 2026 | `python -m pytest -q tests/test_validation.py tests/test_decision.py tests/test_extraction.py` | 44 passed, 1 skipped | Backend regression tests passed. Live OpenRouter smoke was skipped. |
+| 29 Nov 2026 | Local Streamlit server with loopback HTTP requests | 200 / 200 | The app URL and `/_stcore/health` responded successfully. |
+| 29 Nov 2026 | `python -m pytest -q -rs tests/test_workflow.py -k streamlit_submission` with `RUN_CONFIGURED_WORKFLOW_DB=1` | 1 passed | Native Streamlit test uploads fed the real graph and isolated PostgreSQL with mocked model responses. Verified approval, actual stage updates, account masking, and report and inbox retrieval from a fresh session. |
+| 29 Nov 2026 | `python -m pytest -q -rs tests/test_extraction.py tests/test_workflow.py -k test_live_` with `RUN_LIVE_OPENROUTER=1` and `RUN_CONFIGURED_WORKFLOW_DB=1` | 2 failed | OpenRouter rejected the GST extraction and the workflow's three document requests. The workflow completed as `PENDING` with an inbox notification. A synthetic provider probe confirmed successful key authentication (HTTP 200) and no matching endpoint for strict JSON schema (HTTP 404). |
+| 29 Nov 2026 | `python -m pytest -q -rs` with the configured URL supplied as `TEST_DATABASE_URL` | 61 passed, 1 failed, 2 skipped | The bank ownership mismatch correctly returned `PENDING` but its persisted check omitted the redacted evidence marker. Both live tests were run separately. |
+| 29 Nov 2026 | `python -m pytest -q -rs tests/test_workflow.py -k 'bank_owner or routes_and_persists and approved'` with `RUN_CONFIGURED_WORKFLOW_DB=1` | 2 passed, 12 deselected | The post-fix bank mismatch and approval tests passed. The persisted evidence marker remains redacted. |
 
 ## Blockers and risks
 
 | Item | State | Impact | Resolution |
 |---|---|---|---|
 | Candidate guide unavailable | Blocking Phase 0 | Exact PS-2 rubric and submission requirements cannot be verified. | Add `CASE_STUDY.pdf`, then update the rubric checklist and plan if needed. |
-| OpenRouter configuration unavailable | Blocking live acceptance for Phases 3–4 | Live extraction and the real-provider workflow happy path remain unverified. | Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`, then run the documented opt-in tests. |
+| Configured OpenRouter model has no matching endpoint | Blocking live acceptance | Authentication succeeds. The provider returns HTTP 404 for strict structured output, so live approval remains unverified. | Set `OPENROUTER_MODEL` to an available model and provider that support strict JSON schema, then rerun the documented opt-in tests. |
 
 ## Decisions and scope changes
 

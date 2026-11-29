@@ -1,15 +1,14 @@
 # VendorGuard AI
 
-Phases 1–3 provide configuration, PostgreSQL persistence, deterministic vendor verification, and structured PDF extraction.
+VendorGuard AI combines PostgreSQL-backed onboarding and structured PDF extraction with a Streamlit operator console.
 
 Use Python 3.11 or later and run these commands from the project root:
 
 ```powershell
 python -m pip install -e ".[test]"
-Copy-Item .env.example .env
 ```
 
-Set `DATABASE_URL` to your PostgreSQL connection string and `APP_HMAC_SECRET` to a stable, randomly generated secret. Keep `.env` private. For a remote database, use verified TLS as supported by your provider.
+Create a private `.env` in the repository root if one is missing. Set `DATABASE_URL` to your PostgreSQL connection string and `APP_HMAC_SECRET` to a stable, randomly generated secret. Keep `.env` private. For a remote database, use verified TLS as supported by your provider. Pool sizes, timeouts, and log level have defaults in `src/settings.py`.
 
 ```powershell
 python -m scripts.init_db
@@ -49,3 +48,13 @@ The live smoke test makes a provider request and can incur usage charges. Other 
 Build the workflow once with `build_graph(pool, settings, policy, provider)` from `src.workflow.graph`. Submit through `run_submission` with a `WorkflowSubmission` and an `UploadContext` mapping document IDs to PDF bytes. The graph uses upload metadata, SHA-256, and the supplied bytes to identify usable documents. It writes stage events as it runs and commits the final decision, approved vendor record, and delivered in-app notification together. Use `VendorRepository(conn).get_run_report(run_id)` with the completed run ID to read the stored report.
 
 The workflow tests use an isolated PostgreSQL schema and remove that test schema afterward. Set `TEST_DATABASE_URL` to a database where the test role can create schemas. To explicitly use the configured `DATABASE_URL` for this isolation test, set `RUN_CONFIGURED_WORKFLOW_DB=1`. The standard workflow integration tests mock the provider. To run the live end-to-end happy path with synthetic PDFs, configure the OpenRouter key and model, set `RUN_LIVE_OPENROUTER=1`, and run `python -m pytest -q tests/test_workflow.py -k live_workflow_happy_path`.
+
+## Streamlit console
+
+After initializing the PostgreSQL schema, start the console from the repository root:
+
+```powershell
+python -m streamlit run app.py --server.address 127.0.0.1
+```
+
+Submit a vendor to see workflow stage completions as they happen. Open **Run dashboard** to retrieve the persisted report by run ID, including after refreshing the browser. **Vendor inbox** displays the notification stored for the selected run. The console is intended for trusted local operators and has no user authentication.
