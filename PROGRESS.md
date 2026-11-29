@@ -4,10 +4,10 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 
 ## Current status
 
-- Overall state: Phase 2 complete. Live PostgreSQL verification is pending.
-- Current phase: Phase 2 complete. Phase 3 has not started.
-- Latest completed work: Added aggregate validation, evidence-backed document comparison, internal screening, and deterministic decisions.
-- Next task: Verify PostgreSQL with test credentials and review `CASE_STUDY.pdf` when available.
+- Overall state: Phase 3 implementation and mocked-provider tests are complete. Live PostgreSQL and OpenRouter verification are pending.
+- Current phase: Phase 3. Live GST extraction acceptance is pending configuration.
+- Latest completed work: Added page-aware PDF extraction, OpenRouter structured extraction, evidence verification, and synthetic PDF fixtures.
+- Next task: Verify a synthetic GST extraction with a configured OpenRouter model and verify PostgreSQL with test credentials.
 
 ## Phase tracking
 
@@ -17,7 +17,7 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 | 0 | Confirm rubric and freeze scope | Blocked | `CASE_STUDY.pdf` is not currently present; add and review it. |
 | 1 | Project skeleton, configuration, database | Blocked | Implementation and unit tests are complete. Live PostgreSQL acceptance is pending credentials. |
 | 2 | Deterministic domain core | Complete | Unit tests cover identifier formats, decision precedence, and missing evidence. Live screening queries remain unverified. |
-| 3 | PDF and LLM extraction vertical slice | Not started | Select and live-test an OpenRouter model. |
+| 3 | PDF and LLM extraction vertical slice | Blocked | Implemented and tested with mocked HTTP. Live acceptance requires OpenRouter credentials and a structured-output-capable model. |
 | 4 | Happy-path LangGraph and persistence | Not started | Requires Phases 1–3. |
 | 5 | Streamlit demonstration UI | Not started | Build on the persisted happy path. |
 | 6 | Required edge cases and scenario tests | Not started | Generate synthetic fixtures after happy path passes. |
@@ -38,12 +38,13 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 - [x] Added PostgreSQL initialization, connection pooling, and repository methods.
 - [x] Added logging and sensitive-data masking helpers and documented Phase 1 setup.
 - [x] Added policy-configured normalization, form validation, RapidFuzz name matching, document checks, screening, and deterministic decisions.
+- [x] Added bounded PDF reading, strict OpenRouter response parsing, source-page evidence checks, and reproducible synthetic PDF fixtures.
 
 ## Remaining P0 tasks
 
 - [ ] Review `CASE_STUDY.pdf` and map every rubric/submission requirement.
 - [ ] Apply the schema and run the repository integration test with PostgreSQL credentials.
-- [ ] Implement safe PDF parsing and real structured OpenRouter extraction.
+- [ ] Run the opt-in live OpenRouter smoke test on the synthetic GST certificate.
 - [ ] Build and persist the LangGraph happy path.
 - [ ] Build Streamlit submission, live progress, report, dashboard, and inbox views.
 - [ ] Generate synthetic PDFs and pass all five required scenarios.
@@ -56,13 +57,15 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | `python -m pytest -q` | 4 passed, 1 skipped | Configuration, extraction contract, and masking checks passed. PostgreSQL round-trip skipped because `TEST_DATABASE_URL` was unavailable. |
 | 29 Nov 2026 | `$env:PYTHONPATH = (Resolve-Path .venv/phase2-deps).Path` then `python -m pytest -q` | 22 passed, 1 skipped | Phase 2 unit tests passed. PostgreSQL round-trip remains skipped without `TEST_DATABASE_URL`. |
 | 29 Nov 2026 | State smoke check and `python -m pytest -q` with the same dependency path | 22 passed, 1 skipped | Verified field descriptions, defaults, collection isolation, and UUID parsing after switching state to Pydantic. |
+| 29 Nov 2026 | `python -m scripts.generate_fixtures` and `python -m pytest -q tests/test_extraction.py` with the same dependency path | 22 passed, 1 skipped | Generated GST, PAN, bank, and no-text PDFs. Mocked extraction tests passed. |
+| 29 Nov 2026 | `python -m pytest -q -rs` with the same dependency path | 44 passed, 2 skipped | Live OpenRouter smoke and PostgreSQL integration tests skipped. |
 
 ## Blockers and risks
 
 | Item | State | Impact | Resolution |
 |---|---|---|---|
 | Candidate guide unavailable | Blocking Phase 0 | Exact PS-2 rubric and submission requirements cannot be verified. | Add `CASE_STUDY.pdf`, then update the rubric checklist and plan if needed. |
-| OpenRouter model not selected/tested | Open | Structured extraction reliability and latency unknown. | Select a schema-capable model and run a synthetic live smoke test in Phase 3. |
+| OpenRouter configuration unavailable | Blocking Phase 3 live acceptance | Provider compatibility and live GST extraction remain unverified. | Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`, then run the documented opt-in test. |
 | PostgreSQL credentials unavailable | Blocking Phase 1 verification | No `.env`, `DATABASE_URL`, or `TEST_DATABASE_URL` was available. | Configure database credentials and run the initialization command and test suite in `README.md`. |
 
 ## Decisions and scope changes

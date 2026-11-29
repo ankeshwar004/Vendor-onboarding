@@ -1,6 +1,6 @@
 # VendorGuard AI
 
-Phases 1 and 2 provide configuration, PostgreSQL persistence, and deterministic vendor verification.
+Phases 1–3 provide configuration, PostgreSQL persistence, deterministic vendor verification, and structured PDF extraction.
 
 Use Python 3.11 or later and run these commands from the project root:
 
@@ -24,6 +24,20 @@ Set `TEST_DATABASE_URL` to a disposable database to run the PostgreSQL integrati
 
 Run commands from the repository root so `config/policy.yml` can be loaded. It contains the account length limits, document size limit, matching thresholds, and policy version.
 
-Form validation checks identifier structure, the PAN embedded in the GSTIN, and upload metadata. Document verification compares extracted fields with the form and requires evidence for each field. This phase tests those comparisons with synthetic extraction records. PDF parsing and evidence verification against source pages belong to Phase 3.
+Form validation checks identifier structure, the PAN embedded in the GSTIN, and upload metadata. Document verification compares extracted fields with the form and requires evidence for each field.
 
 Screening queries registered vendors and active internal blocklist entries in PostgreSQL. Treat activation as the point at which an internal entry has been verified. Exact PAN or GSTIN blocklist matches reject the submission. Name-only matches, discrepancies, and missing evidence require review. The checks establish internal consistency and do not verify records with government or banking authorities.
+
+## PDF extraction
+
+Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` to run live extraction. Choose a model and provider that support [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs). The service sends machine-readable page text to OpenRouter and checks each returned excerpt against its cited page. Use synthetic documents for the smoke test. Scanned PDFs need a text layer before they can be processed.
+
+```powershell
+python -m scripts.generate_fixtures
+python -m pytest -q tests/test_extraction.py
+$env:RUN_LIVE_OPENROUTER = "1"
+python -m pytest -q tests/test_extraction.py -k live_openrouter
+Remove-Item Env:RUN_LIVE_OPENROUTER
+```
+
+The live smoke test makes a provider request and can incur usage charges. Other extraction tests use mocked HTTP responses.
