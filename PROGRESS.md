@@ -1,13 +1,13 @@
 # VendorGuard AI — Progress Tracker
 
-Last updated: 29 November 2026 (Asia/Calcutta)
+Last updated: 30 November 2026 (Asia/Calcutta)
 
 ## Current status
 
 - Overall state: Phase 6 scenario verification complete with mocked model responses and real PostgreSQL. Live OpenRouter verification remains blocked.
-- Current phase: Phase 6 complete. Phase 7 has not started.
-- Latest completed work: Verified all five required UI outcomes and additional workflow failure cases. Fixed missing redacted evidence on persisted checks and added a rejection review action.
-- Next task: Configure an eligible OpenRouter model endpoint and rerun the live synthetic smoke tests.
+- Current phase: Phase 6 complete. Phase 7 deployment preparation is in progress.
+- Latest completed work: Added Streamlit Community Cloud dependency manifests, Linux OCR packages, optional demo access protection, Neon TLS/configuration tests, and manual deployment documentation.
+- Next task: Rotate the exposed OpenRouter key, initialize the schema on the chosen Neon database, configure Streamlit secrets, and run the live synthetic smoke tests.
 
 ## Phase tracking
 
@@ -17,11 +17,11 @@ Last updated: 29 November 2026 (Asia/Calcutta)
 | 0 | Confirm rubric and freeze scope | Blocked | `CASE_STUDY.pdf` is not currently present; add and review it. |
 | 1 | Project skeleton, configuration, database | Complete | PostgreSQL connectivity, isolated schema initialization, and repository round trip verified. |
 | 2 | Deterministic domain core | Complete | Unit tests cover identifier formats, decision precedence, and missing evidence. |
-| 3 | PDF and LLM extraction vertical slice | Blocked | Mocked HTTP tests pass. The configured OpenRouter model has no routable endpoint for the strict structured-output request. |
+| 3 | PDF and LLM extraction vertical slice | Blocked | Mocked HTTP tests pass. The current model advertises strict structured-output support, but an authenticated live extraction has not passed. |
 | 4 | Happy-path LangGraph and persistence | Blocked | PostgreSQL workflow tests pass with mocked output. The live run persisted `PENDING` because the provider rejected extraction. |
 | 5 | Streamlit demonstration UI | Complete | Local server and UI workflow smoke-tested with isolated PostgreSQL and a mocked provider. |
 | 6 | Required edge cases and scenario tests | Complete | All five expected outcomes were verified with Streamlit AppTest, real LangGraph and isolated PostgreSQL. The bank evidence assertion passed on retest. |
-| 7 | Deployment and reliability pass | Not started | Provision managed PostgreSQL and Streamlit deployment. |
+| 7 | Deployment and reliability pass | In progress | Repository preparation is verified locally; manual Neon provisioning, schema initialization, Streamlit secret configuration, and cloud smoke testing remain. |
 | 8 | Submission polish | Not started | README, demo script, clean-install and full-suite checks. |
 | 9 | Optional improvements | Deferred | Start only after every P0 acceptance criterion passes. |
 
@@ -72,6 +72,10 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_validation.py tests/test_decision.py` | 18 passed | Verified specific corrective actions and deterministic decision behavior after the report UI/reset update. |
 | 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_validation.py` | 41 passed | Verified Indian phone normalization/ranges, ASCII-only configurable bank-account bounds, identifiers, email syntax, and required-versus-format errors. |
 | 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_extraction.py` | 28 passed, 1 skipped | Verified text PDFs, local OCR routing for scanned PDFs, page retention, low-confidence/unavailable OCR handling, corrupt content, strict extraction, and evidence checks. Live OpenRouter was skipped. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_extraction.py -k "not live"` plus unauthenticated OpenRouter connectivity checks | 28 passed, 1 deselected; HTTP 200 from curl and project Python | Reproduced the reported context without sending document data. Local extraction tests pass and the host/Python environment can reach OpenRouter; authenticated live extraction remains pending after key rotation. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_validation.py tests/test_ui.py` | 45 passed | Confirmed blank required fields produce required-value messages rather than format messages, malformed non-empty values produce format messages, and the UI renders the actions correctly. |
+| 30 Nov 2026 | Dependency parity check and `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_database.py tests/test_ui.py tests/test_extraction.py` | Dependency lists match; 36 passed, 2 skipped | Verified root-level environment secrets, preserved Neon TLS parameters, pre-backend password protection, OCR/extraction behavior, and UI rendering. PostgreSQL and live OpenRouter tests remained opt-in. |
+| 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q -rs` | 92 passed, 16 skipped | Full local suite passed. Skips were the configured PostgreSQL/workflow integration tests and live OpenRouter tests because external credentials were intentionally not supplied. |
 | 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q -rs` | 89 passed, 16 skipped | Full local suite passed. PostgreSQL workflow/database and live-provider tests were skipped by their environment gates. |
 | 30 Nov 2026 | `RUN_CONFIGURED_WORKFLOW_DB=1 ... pytest -q -rs tests/test_workflow.py` | 12 passed, 1 failed, 1 skipped | The unreadable blank-PDF scenario exposed an OCR routing regression: a page without an image incorrectly required Tesseract and returned `OCR_UNAVAILABLE`. |
 | 30 Nov 2026 | `.venv-vendor\\Scripts\\python.exe -m pytest -q tests/test_extraction.py tests/test_validation.py tests/test_ui.py` then configured `pytest -q tests/test_workflow.py -k unreadable` | 73 passed, 1 skipped; 1 passed | Fixed OCR routing to image-only pages and reverified the focused services, UI error renderer, and database-backed unreadable-document workflow. |
@@ -81,7 +85,7 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | Item | State | Impact | Resolution |
 |---|---|---|---|
 | Candidate guide unavailable | Blocking Phase 0 | Exact PS-2 rubric and submission requirements cannot be verified. | Add `CASE_STUDY.pdf`, then update the rubric checklist and plan if needed. |
-| Configured OpenRouter model has no matching endpoint | Blocking live acceptance | Authentication succeeds. The provider returns HTTP 404 for strict structured output, so live approval remains unverified. | Set `OPENROUTER_MODEL` to an available model and provider that support strict JSON schema, then rerun the documented opt-in tests. |
+| Live OpenRouter extraction is unverified | Blocking live acceptance | The current free model advertises structured-output support but depends on one provider and the reported run ended in connection failures. | Rotate the exposed key, restart Streamlit, and rerun the documented opt-in smoke test; use a stable structured-output model if failures persist. |
 
 ## Decisions and scope changes
 
@@ -93,6 +97,7 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 | 29 Nov 2026 | Defer OCR, auth, queues, RAG, vector databases, microservices, and external verification APIs. | Protects the deployed P0 path and one-day schedule. |
 | 30 Nov 2026 | Show missing uploads separately from uploaded-but-misclassified PDFs in the final report. | Prevents an empty slot from being described as the wrong document type and keeps technical codes in audit details. |
 | 30 Nov 2026 | Use local Tesseract OCR only for PDF pages that contain images but no text layer. | Keeps sensitive document images local, preserves the existing text-PDF path, and makes unavailable/low-confidence OCR a pending result. Direct image uploads remain out of scope. |
+| 30 Nov 2026 | Require `APP_ACCESS_PASSWORD` in public deployment instructions while leaving it optional for local development. | Adds a minimal shared-password barrier before backend access without altering the workflow; it is explicitly not a substitute for production identity and access management. |
 
 ## Update checklist
 

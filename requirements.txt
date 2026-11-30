@@ -1,0 +1,11 @@
+pydantic[email]>=2,<3
+pydantic-settings>=2,<3
+psycopg[binary,pool]>=3,<4
+rapidfuzz>=3,<4
+PyYAML>=6,<7
+PyMuPDF>=1.24,<2
+Pillow>=10,<14
+pytesseract>=0.3.13,<1
+langchain-openai>=1.4,<2
+langgraph>=1,<2
+streamlit>=1.45,<2

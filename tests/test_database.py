@@ -9,7 +9,7 @@ from psycopg import sql
 from src.database.repository import VendorRepository
 from src.database.connection import create_pool
 from src.models.schemas import DocumentExtraction, VendorSubmissionInput
-from src.settings import Settings
+from src.settings import OpenRouterSettings, Settings
 from src.utils.logger import account_fingerprint, log_run_event, mask_last_four
 
 
@@ -28,6 +28,35 @@ def test_invalid_pool_bounds_and_secret_redaction():
                  database_pool_max_size=2, _env_file=None)
     assert "private-password" not in str(exc.value)
     assert "private-key" not in str(exc.value)
+
+
+def test_streamlit_root_secrets_load_from_environment(monkeypatch):
+    values = {
+        "DATABASE_URL": "postgresql://demo:secret@neon.example/demo?sslmode=require",
+        "APP_HMAC_SECRET": "synthetic-hmac-secret",
+        "OPENROUTER_API_KEY": "synthetic-openrouter-key",
+        "OPENROUTER_MODEL": "provider/structured-model",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+    settings = Settings(_env_file=None)
+    provider = OpenRouterSettings(_env_file=None)
+
+    assert settings.database_url.get_secret_value() == values["DATABASE_URL"]
+    assert settings.app_hmac_secret.get_secret_value() == values["APP_HMAC_SECRET"]
+    assert provider.api_key.get_secret_value() == values["OPENROUTER_API_KEY"]
+    assert provider.model == values["OPENROUTER_MODEL"]
+    assert provider.configured
+
+
+def test_neon_tls_parameters_are_preserved_by_pool():
+    url = "postgresql://demo:secret@neon.example/demo?sslmode=require&channel_binding=require"
+    settings = Settings(database_url=url, app_hmac_secret="synthetic", _env_file=None)
+    pool = create_pool(settings)
+
+    assert "sslmode=require" in pool.conninfo
+    assert "channel_binding=require" in pool.conninfo
 
 
 def test_masking_and_safe_log(caplog):

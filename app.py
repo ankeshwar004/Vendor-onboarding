@@ -1,3 +1,6 @@
+import hmac
+import os
+
 import streamlit as st
 from psycopg import Error
 from psycopg_pool import PoolTimeout
@@ -26,6 +29,22 @@ def backend():
     return pool, graph, provider.configured, policy
 
 
+def require_access() -> bool:
+    """Protect a public deployment when APP_ACCESS_PASSWORD is configured."""
+    expected = os.getenv("APP_ACCESS_PASSWORD", "").strip()
+    if not expected or st.session_state.get("access_granted") is True:
+        return True
+    st.subheader("Restricted access")
+    supplied = st.text_input("Access password", type="password", key="access_password")
+    if st.button("Continue", type="primary"):
+        if hmac.compare_digest(supplied, expected):
+            st.session_state["access_granted"] = True
+            st.rerun()
+        else:
+            st.error("Access denied.")
+    return False
+
+
 def main():
     st.set_page_config(page_title="VendorGuard AI", layout="wide")
     st.markdown("""
@@ -37,6 +56,8 @@ def main():
     """, unsafe_allow_html=True)
     st.title("VendorGuard AI")
     st.caption("Explainable vendor onboarding and internal verification")
+    if not require_access():
+        return
     st.sidebar.caption("Checks compare submitted details, documents, and internal records. They do not verify with a bank or government agency.")
     view = st.sidebar.radio(
         "Workspace", ["Submit vendor", "Run dashboard", "Vendor inbox"], key="workspace_view",
