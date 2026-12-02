@@ -1,29 +1,31 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
 from src.models.schemas import (
-    CheckResult, DecisionResult, DocumentExtraction, RunStatus, UploadedDocument,
-    ValidationIssue, VendorSubmissionInput,
+    CheckResult, DecisionResult, DocumentExtraction, FeedbackCommand, PendingIssue,
+    RunStatus, UploadedDocument, ValidationIssue, VendorSubmissionInput,
 )
 
 
 class WorkflowSubmission(BaseModel):
+    application_id: UUID = Field(default_factory=uuid4)
+    thread_id: UUID = Field(default_factory=uuid4)
+    run_id: UUID = Field(default_factory=uuid4)
+    submission_id: UUID = Field(default_factory=uuid4)
     input: VendorSubmissionInput | None = Field(
         default=None, repr=False, description="Vendor form data for this run."
     )
     documents: list[UploadedDocument] = Field(
         default_factory=list, description="Metadata for the uploaded supporting documents."
     )
+    is_demo: bool = Field(default=False, description="Whether this submission came from a demo scenario.")
+    scenario_key: str | None = Field(default=None, description="Stable scenario identifier for demo runs.")
+    scenario_name: str | None = Field(default=None, description="Human-readable demo scenario name.")
+    demo_session_id: UUID | None = Field(default=None, description="Isolated demo session identifier.")
 
 
 class VendorOnboardingState(WorkflowSubmission):
-    run_id: UUID | None = Field(
-        default=None, description="Unique identifier for this workflow run."
-    )
-    submission_id: UUID | None = Field(
-        default=None, description="Identifier of the persisted vendor submission."
-    )
     correlation_id: str | None = Field(
         default=None, description="Identifier used to correlate workflow events and logs."
     )
@@ -54,3 +56,9 @@ class VendorOnboardingState(WorkflowSubmission):
     notification_ids: list[UUID] = Field(
         default_factory=list, description="Identifiers of persisted notifications for this run."
     )
+    pending_issues: list[PendingIssue] = Field(default_factory=list)
+    feedback: FeedbackCommand | None = Field(default=None, repr=False)
+    feedback_cycle: int = Field(default=0, ge=0)
+    dirty_fields: list[str] = Field(default_factory=list)
+    dirty_document_ids: list[UUID] = Field(default_factory=list)
+    last_executed_checks: list[str] = Field(default_factory=list)

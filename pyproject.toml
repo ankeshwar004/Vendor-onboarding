@@ -17,11 +17,14 @@ dependencies = [
     "pytesseract>=0.3.13,<1",
     "langchain-openai>=1.4,<2",
     "langgraph>=1,<2",
+    "langgraph-checkpoint-postgres>=3,<4",
+    "pycryptodome>=3.23,<4",
     "streamlit>=1.45,<2",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "httpx>=0.27,<1"]
+s3 = ["boto3>=1.35,<2"]
 diagram = ["eralchemy2",
            "sqlalchemy",
 ]
@@ -31,8 +34,8 @@ include = ["src", "src.*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-"src.database" = ["schema.sql"]
-"src" = ["prompts/document_extract.txt"]
+"src.database" = ["schema.sql", "migrations/*.sql"]
+"src" = ["prompts/document_extract.txt", "prompts/document_vision_extract.txt", "prompts/assistant_system.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -9,10 +9,12 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 
-from src.models.schemas import DocumentExtractionFields, DocumentType
-from src.services.document import PDFReadError, read_pdf_pages
+from src.models.schemas import (
+    DocumentExtractionFields, DocumentType, EvidenceStatus, ExtractionSource,
+)
+from src.services.document import PDFReadError, read_pdf_pages, render_pdf_pages
 from src.services.extraction import DocumentExtractor
-from src.settings import OpenRouterSettings, load_policy
+from src.settings import OpenRouterSettings, VisionSettings, load_policy
 
 FIXTURES = Path(__file__).parent / "fixtures" / "documents"
 GSTIN = "27ABCDE1234F1Z5"
@@ -261,6 +263,84 @@ def test_extractor_reuses_injected_runnable_and_prompt(monkeypatch):
         assert json.loads(calls[-1][1].content)["expected_slot"] == slot.value
     assert prompt_loads == ["document_extract.txt"]
     assert len(calls) == 2
+
+
+def _runnable_response(**fields):
+    values = {
+        "legal_name": None, "pan": None, "gstin": None, "account_holder_name": None,
+        "account_number": None, "ifsc": None,
+    }
+    values.update(fields)
+    parsed = DocumentExtractionFields(
+        classified_type=DocumentType.GST_CERTIFICATE,
+        classification_confidence=0.99, **values,
+    )
+    return {
+        "raw": AIMessage(content="", response_metadata={"finish_reason": "stop"}),
+        "parsed": parsed, "parsing_error": None,
+    }
+
+
+def test_vision_escalation_preserves_conflicting_candidates_and_forces_unresolved():
+    vision_calls = []
+    text = RunnableLambda(lambda messages: _runnable_response(gstin=_field()))
+
+    def vision(messages):
+        vision_calls.append(messages)
+        return _runnable_response(gstin=_field(value="27AAAAA1234A1Z5", excerpt="GSTIN: 27AAAAA1234A1Z5"))
+
+    extractor = DocumentExtractor(
+        OpenRouterSettings(_env_file=None), load_policy(), runnable=text,
+        vision_settings=VisionSettings(
+            enable_vision_llm=True, vision_llm_model="test/vision", vision_max_pages=1,
+            _env_file=None,
+        ),
+        vision_runnable=RunnableLambda(vision),
+    )
+    result = extractor.extract_document(_fixture(), uuid4(), DocumentType.GST_CERTIFICATE)
+
+    assert len(vision_calls) == 1
+    image_parts = [
+        part for part in vision_calls[0][1].content if part["type"] == "image_url"
+    ]
+    assert len(image_parts) == 1
+    assert image_parts[0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert result.gstin is None
+    assert result.field_statuses["gstin"] == EvidenceStatus.CONFLICT
+    assert "CONFLICT:gstin" in result.warnings
+    assert {item.source for item in result.candidates if item.field_name == "gstin"} == {
+        ExtractionSource.NATIVE_TEXT, ExtractionSource.VISION,
+    }
+
+
+def test_vision_only_mandatory_value_is_preserved_but_not_silently_verified():
+    text = RunnableLambda(lambda messages: _runnable_response(gstin=_field()))
+    legal_name = _field(value="Example Private Limited", excerpt="Legal name: Example Private Limited")
+    vision = RunnableLambda(lambda messages: _runnable_response(legal_name=legal_name, gstin=_field()))
+    extractor = DocumentExtractor(
+        OpenRouterSettings(_env_file=None), load_policy(), runnable=text,
+        vision_settings=VisionSettings(
+            enable_vision_llm=True, vision_llm_model="test/vision", _env_file=None,
+        ),
+        vision_runnable=vision,
+    )
+
+    result = extractor.extract_document(_fixture(), uuid4(), DocumentType.GST_CERTIFICATE)
+
+    assert result.gstin.value == GSTIN
+    assert result.legal_name is None
+    assert result.field_statuses["legal_name"] == EvidenceStatus.UNVERIFIED
+    assert any(
+        item.field_name == "legal_name" and item.source == ExtractionSource.VISION
+        for item in result.candidates
+    )
+
+
+def test_rendered_vision_images_obey_page_and_byte_budget():
+    images = render_pdf_pages(_fixture(), [2], dpi=100, max_image_bytes=200_000)
+    assert list(images) == [2]
+    assert images[2].startswith(b"\xff\xd8")
+    assert len(images[2]) <= 200_000
 
 
 @pytest.mark.skipif(os.getenv("RUN_LIVE_OPENROUTER") != "1", reason="Opt-in live OpenRouter test")

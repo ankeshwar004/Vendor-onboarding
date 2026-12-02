@@ -62,13 +62,25 @@ def evaluate_screening(
 
 def screen_vendor(
     conn: Connection, form: VendorSubmissionInput, secret: SecretStr, policy: Policy,
+    *, is_demo: bool = False, demo_session_id=None,
 ) -> list[CheckResult]:
     account = normalize_account(form.bank_account_number.get_secret_value())
     fingerprint = account_fingerprint(account, secret) if valid_account(account, policy) else None
     repo = VendorRepository(conn)
-    vendors = repo.find_vendors(
-        gstin=normalize_identifier(form.gstin) if valid_gstin(form.gstin) else None,
-        pan=normalize_identifier(form.pan) if valid_pan(form.pan) else None,
-        account_fingerprint=fingerprint,
-    )
-    return evaluate_screening(form, fingerprint, vendors, repo.list_active_blocklist(), policy)
+    if is_demo:
+        vendors = repo.find_vendors(
+            gstin=normalize_identifier(form.gstin) if valid_gstin(form.gstin) else None,
+            pan=normalize_identifier(form.pan) if valid_pan(form.pan) else None,
+            account_fingerprint=fingerprint,
+            is_demo=True,
+            demo_session_id=demo_session_id,
+        )
+        blocklist = repo.list_active_blocklist(is_demo=True, demo_session_id=demo_session_id)
+    else:
+        vendors = repo.find_vendors(
+            gstin=normalize_identifier(form.gstin) if valid_gstin(form.gstin) else None,
+            pan=normalize_identifier(form.pan) if valid_pan(form.pan) else None,
+            account_fingerprint=fingerprint,
+        )
+        blocklist = repo.list_active_blocklist()
+    return evaluate_screening(form, fingerprint, vendors, blocklist, policy)

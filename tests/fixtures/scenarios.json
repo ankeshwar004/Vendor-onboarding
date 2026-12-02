@@ -1,0 +1,178 @@
+[
+  {
+    "key": "happy_path",
+    "number": 0,
+    "name": "Scenario 0: Happy Path",
+    "business_problem": "Onboard a compliant Indian business vendor when submitted form fields and all three supporting PDFs agree.",
+    "expected_initial_outcome": "APPROVED",
+    "expected_resolved_outcome": "APPROVED",
+    "features": [
+      "Aggregate form and PDF validation",
+      "Native PDF text extraction and OpenRouter structured classification",
+      "Normalized legal name and exact identifier matching",
+      "Isolated internal screening and deterministic APPROVED decision",
+      "Transactional vendor registration and in-app notification"
+    ],
+    "input_data": {
+      "legal_name": "Example Private Limited",
+      "contact_name": "Demo Operations",
+      "contact_email": "demo@example.com",
+      "contact_phone": "+91 9876543210",
+      "gstin": "27ABCDE1234F1Z5",
+      "pan": "ABCDE1234F",
+      "bank_account_holder_name": "Example Private Limited",
+      "bank_account_number": "000123456",
+      "ifsc": "ABCD0123A56"
+    },
+    "document_files": {
+      "GST_CERTIFICATE": "gst_certificate.pdf",
+      "PAN_DOCUMENT": "pan_document.pdf",
+      "BANK_PROOF": "bank_proof.pdf"
+    }
+  },
+  {
+    "key": "bank_account_mismatch",
+    "number": 1,
+    "name": "Scenario 1: Bank Account Mismatch",
+    "business_problem": "Catch an inconsistent bank account number between the onboarding form and bank proof, pause for correction, and selectively re-verify affected checks.",
+    "expected_initial_outcome": "PENDING",
+    "expected_resolved_outcome": "APPROVED",
+    "features": [
+      "Deterministic ACCOUNT_DOC_MATCH discrepancy detection",
+      "Structured PendingIssue creation and LangGraph interrupt()",
+      "Conversational onboarding assistant and secure correction form",
+      "Selective check invalidation skipping unchanged document extraction",
+      "Resumption from PENDING to APPROVED with decision history"
+    ],
+    "input_data": {
+      "legal_name": "Example Private Limited",
+      "contact_name": "Demo Operations",
+      "contact_email": "demo@example.com",
+      "contact_phone": "+91 9876543210",
+      "gstin": "27ABCDE1234F1Z5",
+      "pan": "ABCDE1234F",
+      "bank_account_holder_name": "Example Private Limited",
+      "bank_account_number": "000999888",
+      "ifsc": "ABCD0123A56"
+    },
+    "document_files": {
+      "GST_CERTIFICATE": "gst_certificate.pdf",
+      "PAN_DOCUMENT": "pan_document.pdf",
+      "BANK_PROOF": "bank_proof.pdf"
+    },
+    "convenience_correction": {
+      "field_name": "bank_account_number",
+      "value": "000123456",
+      "label": "Use matching bank account number from bank proof (****3456)",
+      "rationale": "Corrected bank account number to match uploaded synthetic bank proof."
+    }
+  },
+  {
+    "key": "wrong_document",
+    "number": 2,
+    "name": "Scenario 2: Wrong Document Uploaded",
+    "business_problem": "Detect when a vendor uploads a PAN document into the GST certificate slot and resolve it via replacement PDF upload.",
+    "expected_initial_outcome": "PENDING",
+    "expected_resolved_outcome": "APPROVED",
+    "features": [
+      "Content-based document classification vs upload slot check",
+      "DOC_TYPE_MATCH_GST_CERTIFICATE issue planning",
+      "Assistant-guided replacement document upload with SHA-256 verification",
+      "Versioned document asset storage and selective re-extraction"
+    ],
+    "input_data": {
+      "legal_name": "Example Private Limited",
+      "contact_name": "Demo Operations",
+      "contact_email": "demo@example.com",
+      "contact_phone": "+91 9876543210",
+      "gstin": "27ABCDE1234F1Z5",
+      "pan": "ABCDE1234F",
+      "bank_account_holder_name": "Example Private Limited",
+      "bank_account_number": "000123456",
+      "ifsc": "ABCD0123A56"
+    },
+    "document_files": {
+      "GST_CERTIFICATE": "pan_document.pdf",
+      "PAN_DOCUMENT": "pan_document.pdf",
+      "BANK_PROOF": "bank_proof.pdf"
+    },
+    "convenience_replacement_document": {
+      "document_type": "GST_CERTIFICATE",
+      "filename": "gst_certificate.pdf",
+      "label": "Use synthetic GST Registration Certificate (gst_certificate.pdf)",
+      "rationale": "Replaced misclassified PAN document with matching synthetic GST certificate."
+    }
+  },
+  {
+    "key": "low_quality_scan",
+    "number": 3,
+    "name": "Scenario 3: Low-Quality Scanned Document",
+    "business_problem": "Handle a degraded image-only GST scan with no text layer by routing to OCR and conditional Vision LLM without inventing unreadable values.",
+    "expected_initial_outcome": "PENDING",
+    "expected_resolved_outcome": "APPROVED",
+    "features": [
+      "Image-only PDF detection with zero hidden text layer",
+      "Local OCR fallback and conditional Vision LLM escalation",
+      "Candidate provenance and extraction method reporting",
+      "Safe PENDING fallback requesting a clearer document when evidence is insufficient"
+    ],
+    "input_data": {
+      "legal_name": "Example Private Limited",
+      "contact_name": "Demo Operations",
+      "contact_email": "demo@example.com",
+      "contact_phone": "+91 9876543210",
+      "gstin": "27ABCDE1234F1Z5",
+      "pan": "ABCDE1234F",
+      "bank_account_holder_name": "Example Private Limited",
+      "bank_account_number": "000123456",
+      "ifsc": "ABCD0123A56"
+    },
+    "document_files": {
+      "GST_CERTIFICATE": "degraded_gst_scan.pdf",
+      "PAN_DOCUMENT": "pan_document.pdf",
+      "BANK_PROOF": "bank_proof.pdf"
+    },
+    "convenience_replacement_document": {
+      "document_type": "GST_CERTIFICATE",
+      "filename": "gst_certificate.pdf",
+      "label": "Upload clear digital GST Registration Certificate (gst_certificate.pdf)",
+      "rationale": "Provided clear machine-readable GST certificate after low-quality scan."
+    }
+  },
+  {
+    "key": "blocklisted_vendor",
+    "number": 4,
+    "name": "Scenario 4: Blocklisted Vendor",
+    "business_problem": "Reject an otherwise consistent vendor whose normalized PAN matches an active entry in the isolated internal blocklist.",
+    "expected_initial_outcome": "REJECTED",
+    "expected_resolved_outcome": "REJECTED",
+    "features": [
+      "Isolated demo blocklist seed scoped by demo_session_id",
+      "Deterministic BLOCKLIST_IDENTIFIER_MATCH blocking precedence",
+      "Zero vendor registration on REJECTED runs",
+      "Policy rejection reasoning and persisted in-app notification"
+    ],
+    "input_data": {
+      "legal_name": "Horizon Supplies Private Limited",
+      "contact_name": "Compliance Demo",
+      "contact_email": "compliance@horizondemo.example",
+      "contact_phone": "+91 9820012345",
+      "gstin": "29KLMNO5678P1Z2",
+      "pan": "KLMNO5678P",
+      "bank_account_holder_name": "Horizon Supplies Private Limited",
+      "bank_account_number": "000456789",
+      "ifsc": "HDFC0001234"
+    },
+    "document_files": {
+      "GST_CERTIFICATE": "horizon_gst_certificate.pdf",
+      "PAN_DOCUMENT": "horizon_pan_document.pdf",
+      "BANK_PROOF": "horizon_bank_proof.pdf"
+    },
+    "blocklist_seed": {
+      "match_type": "PAN",
+      "match_value_normalized": "KLMNO5678P",
+      "reason_code": "DEMO_BLOCKLIST_PAN",
+      "reason": "Synthetic internal blocklist entry for Scenario 4 demonstration."
+    }
+  }
+]

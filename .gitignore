@@ -224,6 +224,9 @@ __marimo__/
 secrets.toml
 **/secrets.toml
 
+# Local durable document storage
+.data/
+
 # Local secret and environment variants
 .env.*
 !.env.example

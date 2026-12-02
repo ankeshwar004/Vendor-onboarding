@@ -17,11 +17,14 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from src.database.repository import VendorRepository
-from src.models.schemas import DocumentExtractionFields, DocumentType, UploadedDocument, VendorSubmissionInput
+from src.models.schemas import (
+    DocumentExtractionFields, DocumentType, FeedbackAction, FeedbackActor,
+    FeedbackCommand, ResponsibleActor, UploadedDocument, VendorSubmissionInput,
+)
 from src.models.state import WorkflowSubmission
 from src.services.extraction import DocumentExtractor
 from src.settings import OpenRouterSettings, Settings, load_policy
-from src.workflow.graph import build_graph, run_submission
+from src.workflow.graph import build_graph, get_workflow_state, run_submission, submit_feedback
 from src.workflow.nodes import UploadContext
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "documents"
@@ -166,6 +169,8 @@ def _assert_approved(pool, state):
     ]
     assert len(report["documents"]) == 3
     assert len(report["extractions"]) >= 7
+    assert len(report["extraction_candidates"]) >= 7
+    assert {item["source"] for item in report["extraction_candidates"]} == {"native_text"}
     assert len(report["checks"]) >= 16
     assert all(check["status"] == "PASS" for check in report["checks"])
     assert report["vendor_id"]["id"] == state.vendor_id
@@ -219,9 +224,15 @@ def test_workflow_routes_and_persists(database, scenario, monkeypatch, caplog):
         assert report["events"][-1]["event_type"] == "STAGE_FAILED"
         return
     expected = "REJECTED" if scenario == "blocked" else "PENDING"
-    assert state.status == "COMPLETED"
+    assert state.status == ("COMPLETED" if expected == "REJECTED" else "WAITING_FEEDBACK")
     assert state.decision.decision == expected
-    _assert_completed(report, expected, caplog)
+    if expected == "REJECTED":
+        _assert_completed(report, expected, caplog)
+    else:
+        assert report["run"]["status"] == "WAITING_FEEDBACK"
+        assert report["pending_issues"]
+        assert report["decision_history"][-1]["decision"] == "PENDING"
+        assert report["vendor_id"] is None
     if scenario == "unreadable":
         assert seen == ["GST_CERTIFICATE", "BANK_PROOF"]
         assert len(report["extractions"]) == 5
@@ -323,10 +334,14 @@ def test_streamlit_submission_history_and_inbox(database, monkeypatch, caplog, s
     assert any("Completed · Read and classify PDFs" in item.value for item in app.markdown)
     with pool.connection() as conn:
         report = VendorRepository(conn).get_run_report(run_id)
-    _assert_completed(report, expected, caplog)
-    assert [event["stage"] for event in report["events"]] == [
-        "initialize", "validate", "extract", "verify", "screen", "decide", expected.lower(),
-    ]
+    if expected == "PENDING":
+        assert report["run"]["status"] == "WAITING_FEEDBACK"
+        assert report["pending_issues"]
+    else:
+        _assert_completed(report, expected, caplog)
+    expected_stages = ["initialize", "validate", "extract", "verify", "screen", "decide"]
+    expected_stages += ["plan_issues", "persist_pending"] if expected == "PENDING" else [expected.lower()]
+    assert [event["stage"] for event in report["events"]] == expected_stages
     assert reason in report["run"]["reason_codes"]
     if scenario in {"wrong_document", "bank_owner"}:
         check = next(row for row in report["checks"] if row["check_code"] == reason)
@@ -353,3 +368,176 @@ def test_streamlit_submission_history_and_inbox(database, monkeypatch, caplog, s
     assert not fresh.exception
     assert any("Vendor onboarding: APPROVED" in item.value for item in fresh.text)
     st.cache_resource.clear()
+
+
+def test_completed_thread_replay_is_idempotent_and_recoverable(database):
+    pool, settings = database
+    with pool.connection() as conn:
+        conn.execute("TRUNCATE submissions, blocklist_entries CASCADE")
+    policy, seen = load_policy(), []
+    provider = OpenRouterSettings(model="test/model", _env_file=None)
+    submission, uploads = _submission()
+    first_runtime = build_graph(
+        pool, settings, policy, provider,
+        extractor=_mock_extractor(provider, policy, seen),
+    )
+
+    first = run_submission(first_runtime, submission, uploads)
+    replayed = run_submission(first_runtime, submission, uploads)
+    reconstructed = build_graph(
+        pool, settings, policy, provider,
+        extractor=_mock_extractor(provider, policy, seen),
+    )
+    recovered = get_workflow_state(reconstructed, submission.application_id)
+
+    assert replayed.vendor_id == first.vendor_id
+    assert replayed.notification_ids == first.notification_ids
+    assert recovered.run_id == first.run_id
+    assert recovered.status == "COMPLETED"
+    with pool.connection() as conn:
+        assert conn.execute(
+            "SELECT count(*) AS total FROM vendors WHERE source_submission_id = %s",
+            (submission.submission_id,),
+        ).fetchone()["total"] == 1
+        assert conn.execute(
+            "SELECT count(*) AS total FROM notifications WHERE run_id = %s",
+            (submission.run_id,),
+        ).fetchone()["total"] == 1
+
+
+def test_pending_replacement_document_resumes_to_approval(database):
+    pool, settings = database
+    with pool.connection() as conn:
+        conn.execute("TRUNCATE submissions, blocklist_entries CASCADE")
+    policy, seen = load_policy(), []
+    provider = OpenRouterSettings(model="test/model", _env_file=None)
+    runtime = build_graph(pool, settings, policy, provider,
+                          extractor=_mock_extractor(provider, policy, seen))
+    submission, uploads = _submission()
+    old_bank = next(item for item in submission.documents if item.expected_type == DocumentType.BANK_PROOF)
+    bad_data = (_FIXTURES / "bank_proof_other_owner.pdf").read_bytes()
+    uploads.pdfs[old_bank.document_id] = bad_data
+    old_bank.byte_size = len(bad_data)
+    old_bank.sha256 = sha256(bad_data).hexdigest()
+    pending = run_submission(runtime, submission, uploads)
+    issue = next(item for item in pending.pending_issues if item.issue_code == "BANK_HOLDER_MATCH")
+
+    data = (_FIXTURES / "bank_proof.pdf").read_bytes()
+    document = UploadedDocument(
+        document_id=uuid4(), expected_type=DocumentType.BANK_PROOF,
+        original_filename="replacement-bank-proof.pdf", mime_type="application/pdf",
+        byte_size=len(data), sha256=sha256(data).hexdigest(),
+    )
+    command = FeedbackCommand(
+        feedback_id=uuid4(), issue_id=issue.issue_id, expected_cycle=0,
+        action=FeedbackAction.REPLACE_DOCUMENT, document=document,
+    )
+    actor = FeedbackActor(
+        actor_id="synthetic-vendor", role=ResponsibleActor.VENDOR,
+        application_id=submission.application_id,
+    )
+    resolved = submit_feedback(runtime, submission.application_id, command, actor,
+                               UploadContext({document.document_id: data}))
+    assert resolved.status == "COMPLETED"
+    assert resolved.decision.decision == "APPROVED"
+    with pool.connection() as conn:
+        report = VendorRepository(conn).get_run_report(resolved.run_id)
+    assert [item["decision"] for item in report["decision_history"]] == ["PENDING", "APPROVED"]
+    assert report["feedback_history"][0]["status"] == "PROCESSED"
+    assert sum(1 for item in report["notifications"] if item["channel"] == "IN_APP") == 1
+
+
+def test_correction_can_remain_pending_for_another_cycle(database):
+    pool, settings = database
+    with pool.connection() as conn:
+        conn.execute("TRUNCATE submissions, blocklist_entries CASCADE")
+    policy, seen = load_policy(), []
+    provider = OpenRouterSettings(model="test/model", _env_file=None)
+    runtime = build_graph(pool, settings, policy, provider,
+                          extractor=_mock_extractor(provider, policy, seen, omit_pan=True))
+    submission, uploads = _submission()
+    pending = run_submission(runtime, submission, uploads)
+    issue = next(item for item in pending.pending_issues if item.issue_code == "PAN_DOC_MATCH")
+    command = FeedbackCommand(
+        feedback_id=uuid4(), issue_id=issue.issue_id, expected_cycle=0,
+        action=FeedbackAction.CORRECT_INFORMATION,
+        field_updates={"pan": "AAAAA1111A"},
+    )
+    actor = FeedbackActor(
+        actor_id="synthetic-vendor", role=ResponsibleActor.VENDOR,
+        application_id=submission.application_id,
+    )
+    repeated = submit_feedback(runtime, submission.application_id, command, actor)
+    assert repeated.status == "WAITING_FEEDBACK"
+    assert repeated.feedback_cycle == 1
+    assert repeated.pending_issues
+    with pool.connection() as conn:
+        history = VendorRepository(conn).get_run_report(repeated.run_id)["decision_history"]
+    assert [item["decision"] for item in history] == ["PENDING", "PENDING"]
+
+
+def test_conversational_assistant_feedback_flow(database):
+    from src.models.schemas import AssistantActionType
+    from src.services.assistant import AssistantService
+    from src.workflow.assistant import run_assistant_turn
+    from tests.test_assistant import _FakeToolChatModel
+
+    pool, settings = database
+    with pool.connection() as conn:
+        conn.execute("TRUNCATE submissions, blocklist_entries CASCADE")
+    policy, seen = load_policy(), []
+    provider = OpenRouterSettings(model="test/model", _env_file=None)
+    runtime = build_graph(
+        pool, settings, policy, provider, extractor=_mock_extractor(provider, policy, seen),
+    )
+    submission, uploads = _submission()
+    bank_doc = next(item for item in submission.documents if item.expected_type == DocumentType.BANK_PROOF)
+    bad_data = (_FIXTURES / "bank_proof_other_owner.pdf").read_bytes()
+    uploads.pdfs[bank_doc.document_id] = bad_data
+    bank_doc.byte_size = len(bad_data)
+    bank_doc.sha256 = sha256(bad_data).hexdigest()
+
+    pending = run_submission(runtime, submission, uploads)
+    assert pending.decision.decision == "PENDING"
+    issue = next(item for item in pending.pending_issues if item.issue_code == "BANK_HOLDER_MATCH")
+
+    actor = FeedbackActor(
+        actor_id="synthetic-vendor", role=ResponsibleActor.VENDOR,
+        application_id=submission.application_id,
+    )
+    model = _FakeToolChatModel(scripted_responses=[
+        AIMessage(content="", tool_calls=[
+            {"id": "t1", "name": "get_pending_issues", "args": {"application_id": str(submission.application_id)}},
+            {"id": "t2", "name": "request_document", "args": {
+                "application_id": str(submission.application_id),
+                "issue_id": str(issue.issue_id),
+                "document_type": "BANK_PROOF",
+                "reason": "Upload bank proof matching legal name.",
+            }},
+        ]),
+        AIMessage(content="Your application is pending BANK_HOLDER_MATCH. Upload a matching bank proof PDF below."),
+    ])
+    turn = run_assistant_turn(
+        runtime, actor, "Why is my application pending? My PAN is ABCDE1234F.", chat_model=model,
+    )
+    assert turn.pending_action is not None
+    assert turn.pending_action.action_type == AssistantActionType.OPEN_DOCUMENT_UPLOAD
+
+    replacement_bytes = (_FIXTURES / "bank_proof.pdf").read_bytes()
+    replacement_doc = UploadedDocument(
+        document_id=uuid4(), expected_type=DocumentType.BANK_PROOF,
+        original_filename="replacement-bank-proof.pdf", mime_type="application/pdf",
+        byte_size=len(replacement_bytes), sha256=sha256(replacement_bytes).hexdigest(),
+    )
+    submitted = AssistantService(runtime, actor).submit_feedback(
+        submission.application_id, issue.issue_id, FeedbackAction.REPLACE_DOCUMENT, 0,
+        confirmed=True, document=replacement_doc,
+        uploads=UploadContext({replacement_doc.document_id: replacement_bytes}),
+    )
+    assert submitted["decision"] == "APPROVED"
+
+    with pool.connection() as conn:
+        messages = VendorRepository(conn).list_chat_messages(submission.application_id)
+    assert len(messages) == 2
+    assert "ABCDE1234F" not in repr(messages)
+    assert "[REDACTED_PAN]" in messages[0]["redacted_content"]

@@ -76,6 +76,7 @@ def _compare(
 def verify_documents(
     form: VendorSubmissionInput, documents: Sequence[UploadedDocument],
     extractions: Sequence[DocumentExtraction], policy: Policy,
+    *, only_codes: set[str] | None = None,
 ) -> list[CheckResult]:
     """Verify each upload slot using extraction associated with its document ID."""
     comparisons = {
@@ -116,4 +117,4 @@ def verify_documents(
                 check_code, getattr(extraction, field), expected, normalizer, valid,
                 policy, is_name=is_name,
             ))
-    return results
+    return [item for item in results if only_codes is None or item.check_code in only_codes]

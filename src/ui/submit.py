@@ -25,6 +25,9 @@ _STAGE_LABELS = {
     "approved": "Register vendor and deliver notification",
     "pending": "Save review decision and deliver notification",
     "rejected": "Save rejection and deliver notification",
+    "plan_issues": "Create structured pending issues",
+    "persist_pending": "Save pending state",
+    "apply_feedback": "Apply structured feedback",
 }
 SUBMISSION_WIDGET_KEYS = (
     "legal_name", "contact_name", "contact_email", "contact_phone", "gstin", "pan",
@@ -104,6 +107,8 @@ def render_submission(graph, provider_configured: bool, policy: Policy):
     result = run_submission(graph, payload, UploadContext(pdfs), on_stage=show_stage)
     if result.status == "COMPLETED":
         progress.update(label="Verification complete", state="complete", expanded=False)
+    elif result.status == "WAITING_FEEDBACK":
+        progress.update(label="Verification paused for feedback", state="complete", expanded=False)
     else:
         progress.update(label="Verification interrupted", state="error", expanded=True)
     return result

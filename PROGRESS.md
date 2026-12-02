@@ -1,13 +1,17 @@
 # VendorGuard AI — Progress Tracker
 
-Last updated: 30 November 2026 (Asia/Calcutta)
+Last updated: 2 December 2026 (Asia/Calcutta)
 
 ## Current status
 
-- Overall state: Phase 6 scenario verification complete with mocked model responses and real PostgreSQL. Live OpenRouter verification remains blocked.
-- Current phase: Phase 6 complete. Phase 7 deployment preparation is in progress.
-- Latest completed work: Added Streamlit Community Cloud dependency manifests, Linux OCR packages, optional demo access protection, Neon TLS/configuration tests, and manual deployment documentation.
-- Next task: Rotate the exposed OpenRouter key, initialize the schema on the chosen Neon database, configure Streamlit secrets, and run the live synthetic smoke tests.
+- VendorGuard AI V2 Phases 1–4 plus the Case Study Demo Scenarios console are complete locally.
+- Added the **Demo scenarios** view (`src/ui/demo.py`, `src/services/demo.py`), reusable scenario catalog (`tests/fixtures/scenarios.json`) and synthetic fixtures (`degraded_gst_scan.pdf`, `horizon_*.pdf`), demo-session isolation (`005_demo_scenarios.sql`), live applicable stage tracker, **Open Assistant** workflow handoff with explicit demo convenience pre-fill/upload controls, and enhanced **Run dashboard** / **Verification report** metrics (`total_applications`, `failed_runs`, origin distinction, processing duration, extraction methods, and re-executed checks).
+- Fixed selective re-verification to skip unchanged document extraction on field-only corrections, mapped check failures to `affected_field` for assistant/UI targeting, and enabled Vision LLM escalation when `PDF_OCR_LOW_CONFIDENCE` or `OCR_UNAVAILABLE` occurs with Vision configured.
+
+- Overall state: Fast local suite passes (`114 passed, 4 deselected in 8.72s`) covering validation, extraction, decision precedence, persistence, HITL resolution, conversational assistant, and all five Demo Scenarios through real LangGraph execution with mocked LLM boundaries.
+- Current phase: Demo Scenarios implementation complete.
+- Latest completed work: Built Demo Scenarios UI, synthetic fixtures, demo isolation schema/migration, live stage view, assistant integration, dashboard enhancements, and scenario tests.
+- Next task: Apply migrations (`001`–`005`) to the deployment PostgreSQL database and run a live Streamlit + OpenRouter walkthrough using the live demo checklist.
 
 ## Phase tracking
 
@@ -54,6 +58,19 @@ Status values: `Not started`, `In progress`, `Blocked`, `Complete`, or `Deferred
 
 | Date/time | Command | Result | Notes |
 |---|---|---|---|
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_validation.py tests/test_decision.py tests/test_extraction.py tests/test_persistence.py tests/test_resolution.py tests/test_assistant.py tests/test_demo.py tests/test_database.py tests/test_ui.py -k "not postgres_run_round_trip and not live and not cloud_password" --basetemp=...\scratch\pytest_tmp -rs` | 114 passed, 4 deselected | Full fast regression suite passed after Demo Scenarios implementation (`tests/test_demo.py` verified all 5 scenarios through real LangGraph + `InMemorySaver` + mocked extractor, demo/manual isolation, live stage rows, dashboard filtering, and Open Assistant handoff). Deselected `postgres_run_round_trip`, `live`, `cloud_password` (`AppTest.from_file` sandbox hang), and DB-gated `tests/test_workflow.py`. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_assistant.py --basetemp=...\scratch\pytest_tmp -rs` | 9 passed | Verified tool surface (no approve/reject tools), chat redaction, cross-app denial, mocked LangGraph tool-calling, prompt-injection defense, two-turn confirmed escalation, secure document/field submission, unconfigured fallback, and Streamlit chat/form rendering. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_validation.py tests/test_decision.py tests/test_extraction.py tests/test_persistence.py tests/test_resolution.py tests/test_assistant.py tests/test_database.py tests/test_ui.py -k "not postgres_run_round_trip and not live and not cloud_password" --basetemp=...\scratch\pytest_tmp -rs` | 111 passed, 3 deselected | Fast local regression suite passed after Phase 4 changes. Deselected DB round trip, live OpenRouter, and `cloud_password` AppTest (Streamlit `AppTest.from_file` blocked in the Windows sandbox); `tests/test_workflow.py` (including DB-gated `test_conversational_assistant_feedback_flow`) was skipped as requested. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_extraction.py -rs` | 31 passed, 1 skipped | Verified native/OCR regressions, bounded image rendering, mocked vision escalation, source provenance, vision-only unresolved evidence, and conflict fusion. Live OpenRouter remained opt-in. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_validation.py tests/test_extraction.py tests/test_decision.py tests/test_ui.py -rs` | 89 passed, 1 skipped | Focused validation, extraction, deterministic decision, and UI regression suite passed. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q -rs` | 95 passed, 16 skipped | Full local suite passed; PostgreSQL/workflow tests and live OpenRouter tests gated by configuration were skipped. |
+| 2 Dec 2026 | `RUN_CONFIGURED_WORKFLOW_DB=1 ... pytest -q tests/test_workflow.py -k "not live" -rs` | 13 passed, 1 deselected | Real PostgreSQL isolated-schema workflow suite passed with additive extraction-candidate persistence; live workflow was excluded. |
+| 2 Dec 2026 | `RUN_CONFIGURED_WORKFLOW_DB=1 ... pytest -q tests/test_workflow.py -k "routes_and_persists and approved" -rs` | 1 passed, 13 deselected | Focused real-PostgreSQL approval rerun confirmed persisted extraction candidates after the explicit report assertion was added. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_persistence.py` | 3 passed | Verified immutable/hash-checked local storage, stable workflow identifiers, encrypted checkpoint recovery after graph reconstruction, and absence of plaintext in serialized checkpoint bytes. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q -rs` | 98 passed, 17 skipped | Full fast local suite passed. Live OpenRouter and configured PostgreSQL workflow/recovery tests were skipped as requested. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_persistence.py tests/test_database.py -k "not postgres_run_round_trip"` | 9 passed, 1 deselected | Fast persistence and database configuration/security tests passed; long PostgreSQL round trip was intentionally excluded. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q tests/test_resolution.py` | 5 passed | Verified issue classification, stale/unauthorized feedback rejection, dependency invalidation, structured correction, and LangGraph interrupt/resume. |
+| 2 Dec 2026 | `.venv-vendor\Scripts\python.exe -m pytest -q -rs` | 103 passed, 19 skipped | Full fast local suite passed; live-provider and configured PostgreSQL workflow/HITL tests were skipped as requested. |
 | 29 Nov 2026 | `python -m pytest -q` | 4 passed, 1 skipped | Configuration, extraction contract, and masking checks passed. PostgreSQL round-trip skipped because `TEST_DATABASE_URL` was unavailable. |
 | 29 Nov 2026 | `$env:PYTHONPATH = (Resolve-Path .venv/phase2-deps).Path` then `python -m pytest -q` | 22 passed, 1 skipped | Phase 2 unit tests passed. PostgreSQL round-trip remains skipped without `TEST_DATABASE_URL`. |
 | 29 Nov 2026 | State smoke check and `python -m pytest -q` with the same dependency path | 22 passed, 1 skipped | Verified field descriptions, defaults, collection isolation, and UUID parsing after switching state to Pydantic. |

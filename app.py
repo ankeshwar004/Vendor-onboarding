@@ -9,8 +9,11 @@ from pydantic import ValidationError
 from src.database.connection import create_pool
 from src.database.repository import VendorRepository
 from src.settings import OpenRouterSettings, Settings, load_policy
+from src.ui.assistant import render_assistant
 from src.ui.dashboard import select_run
+from src.ui.demo import render_demo_scenarios
 from src.ui.report import render_inbox, render_report
+from src.ui.feedback import render_feedback
 from src.ui.submit import render_submission
 from src.workflow.graph import build_graph
 
@@ -60,7 +63,9 @@ def main():
         return
     st.sidebar.caption("Checks compare submitted details, documents, and internal records. They do not verify with a bank or government agency.")
     view = st.sidebar.radio(
-        "Workspace", ["Submit vendor", "Run dashboard", "Vendor inbox"], key="workspace_view",
+        "Workspace",
+        ["Submit vendor", "Demo scenarios", "Run dashboard", "Vendor inbox", "Vendor assistant"],
+        key="workspace_view",
     )
     try:
         pool, graph, provider_configured, policy = backend()
@@ -76,13 +81,22 @@ def main():
                 if result.run_id is None:
                     st.error("The submission could not be saved. Check the database and try again.")
             run_id = st.session_state.get("latest_run_id")
+        elif view == "Demo scenarios":
+            render_demo_scenarios(graph, provider_configured, policy)
+            return
+        elif view == "Vendor assistant":
+            with pool.connection() as conn:
+                applications = VendorRepository(conn).list_recent_applications()
+            render_assistant(graph, applications, default_run_id=st.session_state.get("latest_run_id"))
+            return
         else:
             inbox = view == "Vendor inbox"
             with pool.connection() as conn:
                 repository = VendorRepository(conn)
                 runs = repository.list_recent_runs()
                 counts = {} if inbox else repository.run_counts()
-            run_id = select_run(runs, counts, inbox=inbox)
+                summary = None if inbox else repository.dashboard_summary()
+            run_id = select_run(runs, counts, inbox=inbox, summary=summary)
         if run_id is None:
             return
         with pool.connection() as conn:
@@ -93,6 +107,7 @@ def main():
             render_inbox(report)
         else:
             render_report(report)
+            render_feedback(graph, report)
     except (Error, PoolTimeout):
         st.error("Run data is unavailable. Check the PostgreSQL connection and schema initialization.")
 
