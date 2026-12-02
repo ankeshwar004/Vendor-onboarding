@@ -9,6 +9,7 @@ from src.services.demo import (
 )
 from src.settings import Policy
 from src.ui.report import render_inbox
+from src.ui.feedback import render_feedback
 from src.utils.logger import mask_last_four
 from src.workflow.graph import run_submission
 
@@ -46,7 +47,7 @@ def build_live_stage_rows(
 
     rows = [
         {"Stage": "Input validation", "Status": _status("validate")},
-        {"Stage": "Document classification", "Status": _status("extract", applicable=has_extract)},
+        {"Stage": "Document classification", "Status": _status("extract", applicable=has_extract or running_stage == "extract")},
         {
             "Stage": "Native text extraction",
             "Status": _status("extract", applicable=has_extract and "native_text" in methods),
@@ -217,7 +218,12 @@ def _render_demo_report(report: dict) -> None:
 
 
 def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) -> None:
-    st.header("Demo scenarios")
+    st.header("Live demo · Scenario library")
+    st.write("Choose a prepared case, inspect its inputs, and execute the actual verification pipeline.")
+    overview = st.columns(3)
+    overview[0].metric("Happy path", 1)
+    overview[1].metric("Edge cases", 4)
+    overview[2].metric("Decision types", 3)
     st.caption(
         "Run five isolated, repeatable synthetic onboarding scenarios through the real LangGraph workflow. "
         "Demo records and blocklist seeds are isolated from manual submissions and prior demo runs."
@@ -229,7 +235,8 @@ def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) ->
         )
 
     scenarios = list_demo_scenarios()
-    for scenario in scenarios:
+    selected = st.radio("Select a test case", scenarios, format_func=lambda item: item.name, key="demo_case")
+    for scenario in [selected]:
         with st.container(border=True):
             top_left, top_right = st.columns([4, 2])
             top_left.subheader(scenario.name)
@@ -260,8 +267,13 @@ def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) ->
 
             if b2.button("Run scenario", type="primary", key=f"btn_run_{scenario.key}"):
                 demo_session_id = uuid4()
-                prepare_demo_environment(runtime.pool, scenario, demo_session_id)
-                submission, uploads = load_scenario_submission(scenario, demo_session_id=demo_session_id)
+                st.session_state.pop("demo_latest_run_id", None)
+                try:
+                    submission, uploads = load_scenario_submission(scenario, demo_session_id=demo_session_id)
+                    prepare_demo_environment(runtime.pool, scenario, demo_session_id)
+                except (OSError, ValueError):
+                    st.error("Could not load the synthetic demo input. Check the fixture files.")
+                    return
 
                 status_box = st.status(f"Executing {scenario.name}", expanded=True)
                 stage_placeholder = status_box.empty()
@@ -292,7 +304,12 @@ def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) ->
                         build_live_stage_rows(seen_stages, failed_stage=failed_stage),
                     )
 
-                result = run_submission(runtime, submission, uploads, on_event=on_event)
+                try:
+                    result = run_submission(runtime, submission, uploads, on_event=on_event)
+                except Exception:
+                    status_box.update(label="Execution interrupted", state="error", expanded=True)
+                    st.error("Verification could not finish. Check backend configuration and server logs.")
+                    return
                 if result.status == "FAILED":
                     status_box.update(label=f"{scenario.name} failed", state="error", expanded=True)
                 elif result.status == "WAITING_FEEDBACK":
@@ -300,11 +317,21 @@ def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) ->
                 else:
                     status_box.update(label=f"{scenario.name} complete", state="complete", expanded=False)
                 st.session_state["demo_latest_run_id"] = result.run_id
+                st.session_state["demo_latest_scenario_key"] = scenario.key
                 st.session_state["latest_run_id"] = result.run_id
 
     run_id = st.session_state.get("demo_latest_run_id")
-    if run_id:
+    if run_id and st.session_state.get("demo_latest_scenario_key") == selected.key:
         with runtime.pool.connection() as conn:
             report = VendorRepository(conn).get_run_report(run_id)
         if report is not None:
+            actual = report["run"].get("decision")
+            expected = selected.expected_initial_outcome
+            if actual == expected:
+                st.success(f"Expected decision matched: {actual}")
+            elif selected.key == "low_quality_scan" and actual == "APPROVED":
+                st.info("Scan approved: extracted evidence met the configured policy. Review the evidence below.")
+            elif actual:
+                st.warning(f"Expected {expected}; actual {actual}. Review the findings below.")
             _render_demo_report(report)
+            render_feedback(runtime, report)
