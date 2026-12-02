@@ -235,7 +235,10 @@ def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) ->
         )
 
     scenarios = list_demo_scenarios()
-    selected = st.radio("Select a test case", scenarios, format_func=lambda item: item.name, key="demo_case")
+    scenario_by_key = {item.key: item for item in scenarios}
+    selected_key = st.radio("Select a test case", list(scenario_by_key),
+                            format_func=lambda key: scenario_by_key[key].name, key="demo_case")
+    selected = scenario_by_key[selected_key]
     for scenario in [selected]:
         with st.container(border=True):
             top_left, top_right = st.columns([4, 2])
