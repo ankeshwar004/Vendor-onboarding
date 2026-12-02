@@ -51,7 +51,7 @@ def _audit_payload(stage: str, update: dict) -> dict:
                 "warnings": item.warnings,
                 "methods": item.extraction_methods,
             }
-            for item in update["extractions"]
+            for item in update.get("extractions", [])
         ]}
     if stage in {"verify", "screen"}:
         return {"checks": update.get("last_executed_checks", [])}
@@ -148,10 +148,10 @@ def build_graph(
     builder.add_conditional_edges("validate", _after_validation, ["extract", "verify", END])
     builder.add_conditional_edges("decide", _after_decision, ["approved", "plan_issues", "rejected", END])
     builder.add_node("wait_feedback", _wait_feedback)
-    builder.add_edge("plan_issues", "persist_pending")
-    builder.add_edge("persist_pending", "wait_feedback")
+    builder.add_conditional_edges("plan_issues", _next("persist_pending"), ["persist_pending", END])
+    builder.add_conditional_edges("persist_pending", _next("wait_feedback"), ["wait_feedback", END])
     builder.add_edge("wait_feedback", "apply_feedback")
-    builder.add_edge("apply_feedback", "validate")
+    builder.add_conditional_edges("apply_feedback", _next("validate"), ["validate", END])
     for stage in ("approved", "rejected"):
         builder.add_edge(stage, END)
     return DurableWorkflow(

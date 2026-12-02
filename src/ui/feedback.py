@@ -92,5 +92,7 @@ def render_feedback(runtime, report) -> None:
         st.error(f"Feedback was not accepted: {exc}")
         return
     st.session_state["latest_run_id"] = result.run_id
+    if st.session_state.get("demo_latest_run_id") == report["run"]["id"]:
+        st.session_state["demo_latest_run_id"] = result.run_id
     st.success("Feedback accepted and verification resumed.")
     st.rerun()
