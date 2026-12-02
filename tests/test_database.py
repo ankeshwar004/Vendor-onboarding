@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from psycopg import sql
 
 from src.database.repository import VendorRepository
-from src.database.connection import create_pool
+from src.database.connection import connect_database, connect_timeout_seconds, create_pool
 from src.models.schemas import DocumentExtraction, VendorSubmissionInput
 from src.settings import OpenRouterSettings, Settings
 from src.utils.logger import account_fingerprint, log_run_event, mask_last_four
@@ -57,6 +57,29 @@ def test_neon_tls_parameters_are_preserved_by_pool():
 
     assert "sslmode=require" in pool.conninfo
     assert "channel_binding=require" in pool.conninfo
+    assert settings.database_timeout_seconds == 30
+    assert connect_timeout_seconds(settings) == 15
+    assert pool.kwargs["connect_timeout"] == 15
+
+
+def test_connect_database_uses_full_timeout(monkeypatch):
+    captured = {}
+
+    def fake_connect(*, conninfo, row_factory, connect_timeout):
+        captured["conninfo"] = conninfo
+        captured["row_factory"] = row_factory
+        captured["connect_timeout"] = connect_timeout
+        return "conn"
+
+    monkeypatch.setattr("src.database.connection.psycopg.connect", fake_connect)
+    settings = Settings(
+        database_url="postgresql://demo:secret@neon.example/demo?sslmode=require",
+        app_hmac_secret="synthetic",
+        _env_file=None,
+    )
+    assert connect_database(settings) == "conn"
+    assert captured["connect_timeout"] == 30
+    assert captured["conninfo"] == settings.database_url.get_secret_value()
 
 
 def test_masking_and_safe_log(caplog):
