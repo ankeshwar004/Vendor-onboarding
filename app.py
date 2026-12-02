@@ -53,23 +53,25 @@ def main():
     st.markdown("""
         <style>
         .block-container {max-width: 1180px; padding-top: 2rem; padding-bottom: 3rem;}
-        [data-testid="stMetric"] {background: #f7f9fc; border: 1px solid #e5eaf1; border-radius: 12px; padding: 14px;}
+        [data-testid="stMetric"] {background: #f0f7f6; border: 1px solid #dce9e7; border-radius: 12px; padding: 14px;}
         [data-testid="stForm"], [data-testid="stVerticalBlockBorderWrapper"] {border-radius: 14px;}
         </style>
     """, unsafe_allow_html=True)
     st.title("VendorGuard AI")
+    st.caption("PROCUREMENT OPERATIONS  /  VENDOR ONBOARDING")
     st.caption("Explainable vendor onboarding and internal verification")
     if not require_access():
         return
+    st.sidebar.title("Operations workspace")
     st.sidebar.caption("Checks compare submitted details, documents, and internal records. They do not verify with a bank or government agency.")
     view = st.sidebar.radio(
         "Workspace",
-        ["Submit vendor", "Demo scenarios", "Run dashboard", "Vendor inbox", "Vendor assistant"],
+        ["Demo scenarios", "Submit vendor", "Run dashboard", "Vendor inbox", "Vendor assistant"],
         key="workspace_view",
     )
     try:
         pool, graph, provider_configured, policy = backend()
-    except (ValidationError, OSError, ValueError):
+    except (ValidationError, OSError, ValueError, Error, PoolTimeout):
         st.error("Backend configuration is incomplete. Check DATABASE_URL, APP_HMAC_SECRET, and the policy file.")
         return
 
