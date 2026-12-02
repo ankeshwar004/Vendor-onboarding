@@ -329,7 +329,8 @@ def render_demo_scenarios(runtime, provider_configured: bool, policy: Policy) ->
             report = VendorRepository(conn).get_run_report(run_id)
         if report is not None:
             actual = report["run"].get("decision")
-            expected = selected.expected_initial_outcome
+            expected = (selected.expected_resolved_outcome if report["run"].get("feedback_cycle", 0)
+                        else selected.expected_initial_outcome)
             if actual == expected:
                 st.success(f"Expected decision matched: {actual}")
             elif selected.key == "low_quality_scan" and actual == "APPROVED":
