@@ -5,7 +5,6 @@ import streamlit as st
 
 from src.models.schemas import DocumentType, UploadedDocument, VendorSubmissionInput
 from src.models.state import WorkflowSubmission
-from src.services.validation import validate_submission
 from src.settings import Policy
 from src.workflow.graph import run_submission
 from src.workflow.nodes import UploadContext
@@ -94,10 +93,6 @@ def render_submission(graph, provider_configured: bool, policy: Policy):
             mime_type=upload.type, byte_size=len(data), sha256=sha256(data).hexdigest(),
         ))
     payload = WorkflowSubmission(input=VendorSubmissionInput(**contacts, **bank), documents=documents)
-    _, issues = validate_submission(payload.input, payload.documents, policy)
-    if issues:
-        _render_validation_issues(issues)
-        return None
     progress = st.status("Running verification", expanded=True)
 
     def show_stage(stage: str, failed: bool) -> None:
